@@ -223,17 +223,15 @@ const place = (): void => {
     position.value = { left: `${next.left}px`, top: `${next.top}px` }
     return
   }
-  const editor = anchorElement?.closest('.editor-component')
   const anchorRect = (editedAnchor ?? props.range).getBoundingClientRect()
   const range = hasApplied.value && !anchorRect.height && anchorElement
     ? anchorElement.getBoundingClientRect()
     : anchorRect
-  const viewport = editor?.getBoundingClientRect()
-  if (!viewport || !range.height || range.bottom <= Math.max(viewport.top, 0) ||
-    range.top >= Math.min(viewport.bottom, window.innerHeight)) {
-    position.value = { visibility: 'hidden' }
-    return
-  }
+
+  // A collapsed anchor has no position to follow, so keep the last one. The card
+  // never hides itself: it tracks the selection while that stays on screen and
+  // parks at the viewport edge once the selection scrolls away.
+  if (!range.height) return
 
   const margin = 12
   const gap = 10
@@ -241,10 +239,8 @@ const place = (): void => {
   const left = (range.left + range.right - width) / 2
   const above = range.top - gap - height
   const top = above >= margin ? above : range.bottom + gap
-  position.value = {
-    left: `${Math.max(margin, Math.min(left, window.innerWidth - width - margin))}px`,
-    top: `${Math.max(margin, Math.min(top, window.innerHeight - height - margin))}px`
-  }
+  const next = clampToViewport(left, top)
+  position.value = { left: `${next.left}px`, top: `${next.top}px` }
 }
 
 const stop = (): void => {

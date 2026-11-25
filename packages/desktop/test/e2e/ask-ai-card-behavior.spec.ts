@@ -159,3 +159,44 @@ test('keeps at most one Ask AI card on the page', async() => {
     await app.close()
   }
 })
+test('follows the selection while scrolling and parks at the edge', async() => {
+  const phrase = 'the old wording'
+  const filler = Array.from({ length: 80 }, (_, index) => `Paragraph ${index} filler text.`).join('\n\n')
+  const { app, page } = await launchWithMarkdown(
+    `# Scroll\n\nFirst has ${phrase}.\n\n${filler}\n`,
+    { suppressErrorDialog: true }
+  )
+  try {
+    await stubSelectionRun(app)
+    await openCard(page, phrase)
+    const prompt = page.locator('.agent-selection-prompt')
+    await expect(prompt).toHaveCount(1)
+
+    // Scroll the selected text out of view: the card must stay on screen, parked
+    // at the viewport edge instead of hiding itself.
+    await page.evaluate(() => {
+      const editor = document.querySelector('.editor-component') as HTMLElement | null
+      if (editor) editor.scrollTop = 4000
+    })
+    await page.waitForTimeout(400)
+    await expect(prompt).toHaveCount(1)
+    await expect(prompt).toBeVisible()
+
+    const box = await prompt.boundingBox()
+    const viewportHeight = await page.evaluate(() => window.innerHeight)
+    expect(box).not.toBeNull()
+    expect(box!.y).toBeGreaterThanOrEqual(0)
+    expect(box!.y + box!.height).toBeLessThanOrEqual(viewportHeight + 1)
+
+    // Scrolling back brings the card along with the selection.
+    await page.evaluate(() => {
+      const editor = document.querySelector('.editor-component') as HTMLElement | null
+      if (editor) editor.scrollTop = 0
+    })
+    await page.waitForTimeout(400)
+    await expect(prompt).toHaveCount(1)
+    await expect(prompt).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})
