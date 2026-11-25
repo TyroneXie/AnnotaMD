@@ -10,7 +10,7 @@ import { tokenizer } from '../inlineRenderer/lexer';
 // renders as literal markers. Removing the visible run must remove the whole
 // token.
 
-interface IVisibleRange {
+export interface IVisibleRange {
     outerStart: number;
     outerEnd: number;
     innerStart: number;
@@ -18,8 +18,9 @@ interface IVisibleRange {
 }
 
 // The source span of a token's visible text, or null when the token is not a
-// marker-wrapped inline run.
-function visibleRangeOf(token: Token): Nullable<IVisibleRange> {
+// marker-wrapped inline run. Shared with the clipboard so copying and deleting
+// agree on what a run's visible text is.
+export function visibleRangeOf(token: Token): Nullable<IVisibleRange> {
     const { start, end } = token.range;
 
     switch (token.type) {

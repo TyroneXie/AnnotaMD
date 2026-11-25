@@ -71,3 +71,30 @@ describe('sliceInlineMarkdown — marker balance', () => {
         expect(sliceInlineMarkdown('plain', undefined, -3, 99)).toBe('plain');
     });
 });
+describe('sliceInlineMarkdown — links', () => {
+    const TITLE_LINK = '[Claude Code 缓存](https://code.claude.com/docs)';
+    const SELF_LABELLED = '[https://code.claude.com/docs](https://code.claude.com/docs)';
+
+    it('copies a titled link as its full Markdown source', () => {
+        // Selecting only the visible title used to copy the title text alone, so a
+        // paste lost the address.
+        expect(sliceInlineMarkdown(TITLE_LINK, undefined, 1, TITLE_LINK.length - 1)).toBe(TITLE_LINK);
+    });
+
+    it('copies a URL-labelled link as the bare URL', () => {
+        // Selecting from the block start anchors before the hidden `[`, which used
+        // to copy `[https://…` with the bracket glued on.
+        expect(sliceInlineMarkdown(SELF_LABELLED, undefined, 0, SELF_LABELLED.length - 1)).toBe(
+            'https://code.claude.com/docs',
+        );
+    });
+
+    it('keeps a preceding sentence when the link is copied with it', () => {
+        const text = `see ${TITLE_LINK} here`;
+        expect(sliceInlineMarkdown(text, undefined, 0, 4 + TITLE_LINK.length)).toBe(`see ${TITLE_LINK}`);
+    });
+
+    it('copies part of a label as plain text', () => {
+        expect(sliceInlineMarkdown(TITLE_LINK, undefined, 1, 7)).toBe('Claude');
+    });
+});

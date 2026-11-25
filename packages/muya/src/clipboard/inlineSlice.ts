@@ -1,51 +1,24 @@
 import type { ITokenizerFacOptions, Token } from '../inlineRenderer/types';
+import type { IVisibleRange } from '../utils/dropEmptiedInlineToken';
 import { tokenizer } from '../inlineRenderer/lexer';
+import { visibleRangeOf } from '../utils/dropEmptiedInlineToken';
 
-// Inline formats whose source is one symmetric marker pair around visible
-// content: `**bold**`, `_em_`, `~~del~~`, `` `code` ``, `$math$`, `^sup^`
-// and `:emoji:`.
-interface IMarkerRange {
-    outerStart: number;
-    outerEnd: number;
-    innerStart: number;
-    innerEnd: number;
-}
+// Marker markers of the inline runs handled below: `**bold**`, `_em_`,
+// `~~del~~`, `` `code` ``, `$math, `^sup^`, `:emoji:` and `[label](href)`.
+// Their markers render as zero-width spans, so a selection covers only the
+// visible text and the copied slice has to carry the pair or none of it.
+type IMarkerRange = IVisibleRange;
 
-// Marker characters of the formats handled below. A block holding none of
-// them cannot contain one of those pairs, so the common plain-text copy skips
-// the tokenizer entirely (it reaches for DOM APIs).
-const MARKER_HINT = /[*_~`$^:]/;
-
-// One marker's length, or null for a token that is not a symmetric pair.
-function markerLengthOf(token: Token): number | null {
-    switch (token.type) {
-        case 'strong':
-        case 'em':
-        case 'del':
-        case 'inline_code':
-        case 'inline_math':
-        case 'emoji':
-        case 'super_sub_script':
-            return token.marker.length;
-
-        default:
-            return null;
-    }
-}
+// Characters that can start one of those runs. A block holding none of them
+// cannot contain one, so the common plain-text copy skips the tokenizer (it
+// reaches for DOM APIs).
+const MARKER_HINT = /[*_~`$^:[\]]/;
 
 function collectMarkerRanges(tokens: Token[], out: IMarkerRange[]): void {
     for (const token of tokens) {
-        const markerLength = markerLengthOf(token);
-        const { start, end } = token.range;
-
-        if (markerLength && end - start > markerLength * 2) {
-            out.push({
-                outerStart: start,
-                outerEnd: end,
-                innerStart: start + markerLength,
-                innerEnd: end - markerLength,
-            });
-        }
+        const range = visibleRangeOf(token);
+        if (range)
+            out.push(range);
 
         if ('children' in token && Array.isArray(token.children))
             collectMarkerRanges(token.children, out);
@@ -169,6 +142,14 @@ export function sliceInlineMarkdown(
     );
 
     const [start, finish] = snapToMarkerBounds(ranges, from, to);
+    const sliced = stripSplitMarkers(text, ranges, start, finish);
 
-    return stripSplitMarkers(text, ranges, start, finish);
+    // A link labelled with its own address (`[https://x](https://x)`, what a
+    // bare-URL paste writes) copies as that address: the label already says
+    // everything the readers need, and a pasted URL should stay a URL.
+    const selfLabelled = /^\[([\s\S]+)\]\(([^)\n]+)\)$/.exec(sliced);
+    if (selfLabelled && selfLabelled[1] === selfLabelled[2])
+        return selfLabelled[1];
+
+    return sliced;
 }
