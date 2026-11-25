@@ -554,6 +554,10 @@ class ParagraphContent extends Format {
     }
 
     override enterHandler(event: Event) {
+        // Finishing the line is the last chance to turn a typed standalone URL
+        // into a title link; the block keeps the URL, the new block follows it.
+        this.autoTitleTypedUrl();
+
         if (!isKeyboardEvent(event))
             return;
 

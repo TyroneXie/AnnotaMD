@@ -11,6 +11,7 @@ import { ScrollPage } from '../block/scrollPage';
 import { CLASS_NAMES } from '../config';
 import { SelectionDirection, SelectionType } from '../selection/types';
 import { getBlock } from '../utils/dom';
+import { dropEmptiedInlineToken } from '../utils/dropEmptiedInlineToken';
 
 /**
  * Whole-document selection predicate: the selection spans from the very first
@@ -383,10 +384,16 @@ export function cutSelection(clipboard: Clipboard, selectionOverride?: CutSelect
             = direction === SelectionDirection.FORWARD ? anchor.offset : focus.offset;
         const endOffset = direction === SelectionDirection.FORWARD ? focus.offset : anchor.offset;
 
-        anchorBlock.text
-            = text.substring(0, startOffset) + text.substring(endOffset);
+        // Cutting a run's whole visible text must take its hidden markers too,
+        // otherwise the block keeps `****` or `[](url)`.
+        const emptied = dropEmptiedInlineToken(
+            text,
+            text.substring(0, startOffset) + text.substring(endOffset),
+            anchorBlock.muya.options,
+        );
+        anchorBlock.text = emptied.text;
 
-        setCursorAndConvert(anchorBlock, startOffset);
+        setCursorAndConvert(anchorBlock, emptied.offset ?? startOffset);
 
         return;
     }

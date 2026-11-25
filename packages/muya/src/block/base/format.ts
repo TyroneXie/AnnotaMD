@@ -28,6 +28,8 @@ import Selection, { getCursorReference } from '../../selection';
 import { getTextContent } from '../../selection/dom';
 import { isListItemState } from '../../state/types';
 import { conflict, escapeHTML, isHTMLElement, isMouseEvent } from '../../utils';
+import { autoTitleStandaloneLink, standaloneBareUrl } from '../../utils/autoTitleLink';
+import { dropEmptiedInlineToken } from '../../utils/dropEmptiedInlineToken';
 import { correctImageSrc, encodeImageSrc, getImageInfo, getImageLineTokens } from '../../utils/image';
 import logger from '../../utils/logger';
 
@@ -453,6 +455,23 @@ class Format extends Content {
         const needRender = this.checkNeedRender();
         if (needRender)
             this.update();
+        this.autoTitleTypedUrl();
+    }
+
+    /**
+     * Resolve the title of a bare URL that was typed as the whole line.
+     *
+     * The paste pipeline auto-titles a pasted standalone URL, but a typed one
+     * stayed a plain autolink — the same URL behaved differently depending on
+     * how it got into the document. Only a block that is exactly one bare URL
+     * qualifies, so an inline link keeps its own text.
+     */
+    autoTitleTypedUrl(): void {
+        const href = standaloneBareUrl(this);
+        if (!href)
+            return;
+
+        void autoTitleStandaloneLink(this.muya, [...this.path], href);
     }
 
     /**
@@ -765,6 +784,17 @@ class Format extends Content {
             isInInlineCode,
             'format',
         );
+
+        // Deleting a run's whole visible text has to take its hidden markers with
+        // it; the DOM only held the visible characters, so the block would keep
+        // `****` or `[](url)` and render literal markers.
+        const emptied = dropEmptiedInlineToken(this.text, text, this.muya.options);
+        if (emptied.offset != null) {
+            text = emptied.text;
+            start.offset = emptied.offset;
+            end.offset = emptied.offset;
+            needRender = true;
+        }
 
         if (this._checkNotSameToken(this.text, text))
             needRender = true;
