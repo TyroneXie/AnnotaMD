@@ -52,8 +52,11 @@ class Footnote extends Parent {
     // `isContainerBlock`, which we override below so footnote participates in
     // the same json1 op routing.
     override get path() {
-        const { path: pPath } = this.parent!;
-        const offset = this.parent!.offset(this);
+        if (!this.parent)
+            return [];
+
+        const { path: pPath } = this.parent;
+        const offset = this.parent.offset(this);
 
         return [...pPath, offset, 'children'];
     }

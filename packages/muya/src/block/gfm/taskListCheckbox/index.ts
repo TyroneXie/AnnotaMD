@@ -125,7 +125,10 @@ class TaskListCheckbox extends TreeNode {
     }
 
     get path() {
-        const { path: pPath } = this.parent!;
+        if (!this.parent)
+            return [];
+
+        const { path: pPath } = this.parent;
         pPath.pop(); // pop `children`
 
         return [...pPath, 'meta', 'checked'];

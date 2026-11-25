@@ -22,8 +22,11 @@ class HighlightBlock extends Parent {
     }
 
     override get path() {
-        const { path: parentPath } = this.parent!;
-        return [...parentPath, this.parent!.offset(this), 'children'];
+        if (!this.parent)
+            return [];
+
+        const { path: parentPath } = this.parent;
+        return [...parentPath, this.parent.offset(this), 'children'];
     }
 
     constructor(muya: Muya, state: IHighlightBlockState) {

@@ -25,7 +25,10 @@ class DiagramContainer extends Parent {
     }
 
     override get path() {
-        const { path: pPath } = this.parent!;
+        if (!this.parent)
+            return [];
+
+        const { path: pPath } = this.parent;
 
         return [...pPath];
     }

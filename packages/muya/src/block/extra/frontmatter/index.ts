@@ -70,8 +70,11 @@ class Frontmatter extends Parent {
     }
 
     override get path() {
-        const { path: pPath } = this.parent!;
-        const offset = this.parent!.offset(this);
+        if (!this.parent)
+            return [];
+
+        const { path: pPath } = this.parent;
+        const offset = this.parent.offset(this);
 
         return [...pPath, offset];
     }
