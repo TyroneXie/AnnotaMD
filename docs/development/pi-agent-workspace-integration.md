@@ -200,6 +200,8 @@ CLI 写盘后由现有文件 watcher 通知 renderer。若 Muya 没有本轮之�
 - 停止时先拒绝待审批，再终止 CLI；超时后强制结束；
 - 应用重启后，原先 running 状态改为 failed，可重新发送；
 - 历史简介显示更新时间和 Agent 配置名，标题支持编辑。
+- 会话历史目前全量发送给运行时，没有压缩或裁剪；现状与后续优化见
+  [`context-compaction-backlog.md`](./context-compaction-backlog.md)。
 
 ## 9. 架构
 

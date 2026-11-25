@@ -26,7 +26,7 @@
         </button>
       </div>
       <form
-        v-if="!applied"
+        v-if="!hasApplied"
         @submit.prevent="submit"
       >
         <textarea
@@ -70,41 +70,50 @@
         {{ error }}
       </p>
       <div
-        v-if="result"
+        v-if="turns.length"
         class="prompt-result"
         aria-live="polite"
       >
         <span>{{ t('reply') }}</span>
-        <div class="result-text">
-          <template
-            v-for="(part, index) in replyParts"
-            :key="index"
-          >
-            <div
-              v-if="part.type === 'html'"
-              class="result-markdown"
-            >
-              <!-- eslint-disable-next-line vue/no-v-html -->
-              <div v-html="part.html" />
-            </div>
-            <pre
-              v-else
-              class="result-code"
-            ><code>{{ part.code }}</code></pre>
-          </template>
-        </div>
-        <span
-          v-if="applied"
-          class="result-status"
-        >
-          <Check />
-          {{ t('applied') }}
-        </span>
         <div
-          v-else-if="result.kind === 'replacement'"
-          class="result-text"
+          v-for="(turn, turnIndex) in turns"
+          :key="turnIndex"
+          class="prompt-turn"
         >
-          {{ result.replacementMarkdown || t('remove') }}
+          <p class="turn-question">
+            {{ turn.instruction }}
+          </p>
+          <div class="result-text">
+            <template
+              v-for="(part, index) in replyPartsFor(turn.text)"
+              :key="index"
+            >
+              <div
+                v-if="part.type === 'html'"
+                class="result-markdown"
+              >
+                <!-- eslint-disable-next-line vue/no-v-html -->
+                <div v-html="part.html" />
+              </div>
+              <pre
+                v-else
+                class="result-code"
+              ><code>{{ part.code }}</code></pre>
+            </template>
+          </div>
+          <span
+            v-if="turn.applied"
+            class="result-status"
+          >
+            <Check />
+            {{ t('applied') }}
+          </span>
+          <div
+            v-else-if="turn.kind === 'replacement'"
+            class="result-text"
+          >
+            {{ turn.replacementMarkdown || t('remove') }}
+          </div>
         </div>
       </div>
     </section>
@@ -117,9 +126,17 @@ import { ArrowUp, Check, Close } from '@element-plus/icons-vue'
 import { renderAgentMarkdown } from './agentMarkdown'
 import { useI18n } from 'vue-i18n'
 import { useAiSettingsStore } from '@/store/aiSettings'
-import type { AiSelectionContext, AiSelectionResult } from '@shared/types/aiSelection'
+import type { AiSelectionContext, AiSelectionResult, AiSelectionTurn } from '@shared/types/aiSelection'
 import en from '../../../../../static/locales/en.json'
 import zhCN from '../../../../../static/locales/zh-CN.json'
+
+interface ISelectionTurnView {
+  instruction: string
+  text: string
+  kind: AiSelectionResult['kind']
+  replacementMarkdown?: string
+  applied: boolean
+}
 
 const props = defineProps<{
   range: Range
@@ -138,18 +155,21 @@ const panel = ref<HTMLElement>()
 const input = ref<HTMLTextAreaElement>()
 const instruction = ref('')
 const running = ref(false)
-const applied = ref(false)
 const error = ref('')
-const result = shallowRef<AiSelectionResult>()
+// The card is a conversation about one selection: every answered question stays
+// visible and rides along as context for the next one.
+const turns = ref<ISelectionTurnView[]>([])
 const position = shallowRef<CSSProperties>({ visibility: 'hidden' })
 const dragging = ref(false)
 const userPositioned = ref(false)
 const dragOrigin = { left: 0, top: 0, x: 0, y: 0 }
 const dragPosition = { left: 0, top: 0 }
-const replyParts = computed(() => {
-  const text = result.value?.text
-  return text ? renderAgentMarkdown(text) : []
-})
+const hasApplied = computed(() => turns.value.some(turn => turn.applied))
+const replyPartsFor = (text: string) => (text ? renderAgentMarkdown(text) : [])
+const historyForRequest = (): AiSelectionTurn[] => turns.value.map(turn => ({
+  instruction: turn.instruction,
+  answer: turn.text
+}))
 const highlightName = 'annotamd-agent-selection'
 const anchorElement = props.range.startContainer.parentElement?.closest('.mu-content')
 let editedAnchor: Range | undefined
@@ -205,7 +225,7 @@ const place = (): void => {
   }
   const editor = anchorElement?.closest('.editor-component')
   const anchorRect = (editedAnchor ?? props.range).getBoundingClientRect()
-  const range = applied.value && !anchorRect.height && anchorElement
+  const range = hasApplied.value && !anchorRect.height && anchorElement
     ? anchorElement.getBoundingClientRect()
     : anchorRect
   const viewport = editor?.getBoundingClientRect()
@@ -247,7 +267,6 @@ const submit = async (): Promise<void> => {
   requestId = id
   running.value = true
   error.value = ''
-  result.value = undefined
   try {
     await settings.initialize()
     if (requestId !== id) return
@@ -255,13 +274,20 @@ const submit = async (): Promise<void> => {
       requestId: id,
       instruction: prompt,
       context: { ...props.context },
+      history: historyForRequest(),
       modelId: settings.selectedAgentModel
     })
     if (requestId !== id) return
-    result.value = response
+    const turn: ISelectionTurnView = {
+      instruction: prompt,
+      text: response.text,
+      kind: response.kind,
+      replacementMarkdown: response.kind === 'replacement' ? response.replacementMarkdown : undefined,
+      applied: false
+    }
     if (response.kind === 'replacement') {
-      applied.value = props.applyReplacement(response.replacementMarkdown)
-      if (applied.value) {
+      turn.applied = props.applyReplacement(response.replacementMarkdown)
+      if (turn.applied) {
         CSS.highlights?.delete(highlightName)
         const selection = document.getSelection()
         if (selection?.rangeCount) editedAnchor = selection.getRangeAt(0).cloneRange()
@@ -270,6 +296,8 @@ const submit = async (): Promise<void> => {
         error.value = t('stale')
       }
     }
+    turns.value = [...turns.value, turn]
+    instruction.value = ''
   } catch (reason) {
     if (requestId === id) {
       error.value = (reason instanceof Error ? reason.message : String(reason))
@@ -296,10 +324,9 @@ const onEscape = (event: KeyboardEvent): void => {
   emit('close')
 }
 
-const closeOutside = (event: PointerEvent): void => {
-  if (event.target instanceof Node && !panel.value?.contains(event.target)) emit('close')
-}
-
+// The card is dismissible on purpose only: it must survive stray clicks in the
+// document, so a reader who clicks by accident keeps the reply on screen. Use
+// the ✕ button (or Escape) to close it.
 onMounted(() => {
   CSS.highlights?.set(highlightName, new Highlight(props.range))
   place()
@@ -311,7 +338,6 @@ onMounted(() => {
   window.addEventListener('resize', place)
   window.addEventListener('pointermove', moveDrag)
   window.addEventListener('pointerup', endDrag)
-  document.addEventListener('pointerdown', closeOutside, true)
   document.addEventListener('keydown', onEscape, true)
   if (panel.value) {
     resizeObserver = new ResizeObserver(place)
@@ -333,11 +359,9 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', place)
   window.removeEventListener('pointermove', moveDrag)
   window.removeEventListener('pointerup', endDrag)
-  document.removeEventListener('pointerdown', closeOutside, true)
   document.removeEventListener('keydown', onEscape, true)
 })
 </script>
-
 <style scoped>
 :global(::highlight(annotamd-agent-selection)) {
   background-color: color-mix(in srgb, var(--highlightThemeColor, #4688d7) 25%, transparent);
@@ -465,6 +489,24 @@ button:disabled { opacity: .4; cursor: default; }
 }
 
 .prompt-result > span { font-weight: 600; }
+
+.prompt-turn {
+  display: grid;
+  gap: 4px;
+  padding-top: 6px;
+}
+
+.prompt-turn + .prompt-turn {
+  border-top: 1px dashed var(--floatBorderColor);
+}
+
+.turn-question {
+  margin: 0;
+  color: color-mix(in srgb, currentColor 66%, transparent);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 .prompt-result .result-status {
   display: flex;
   align-items: center;
