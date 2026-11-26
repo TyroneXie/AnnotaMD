@@ -27,3 +27,4 @@ export interface AiSelectionRequest {
 export type AiSelectionResult =
   | { kind: 'answer'; text: string }
   | { kind: 'replacement'; text: string; replacementMarkdown: string }
+  | { kind: 'context-overflow' }

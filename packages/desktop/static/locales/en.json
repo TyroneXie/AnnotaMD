@@ -1187,6 +1187,7 @@
       "remove": "The suggested edit removes the selection.",
       "applied": "Selection replaced. You can undo this change.",
       "stale": "The document changed before this edit could be applied.",
+      "contextOverflow": "This exceeds the model’s context limit. Select less text or shorten your question.",
       "dragHint": "Drag the quote to move this panel"
     },
     "agentWorkspace": {
@@ -1247,6 +1248,11 @@
         "mcp": "Use MCP tool",
         "dynamic": "Use tool",
         "webSearch": "Search the web"
+      },
+      "compacting": "Compacting conversation context…",
+      "contextIssue": {
+        "overflow": "The model’s context limit was exceeded. Shorten the input or start a new chat.",
+        "compactionFailed": "Could not compact this conversation. Retry or start a new chat."
       },
       "messageFailed": "AI could not complete this turn.",
       "retryMessage": "Retry",

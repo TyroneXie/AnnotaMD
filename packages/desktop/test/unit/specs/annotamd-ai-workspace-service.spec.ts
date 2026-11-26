@@ -175,6 +175,36 @@ describe('AnnotaMD AI workspace service', () => {
     service.dispose()
   })
 
+  it('sends only the current Pi turn and supplies prior text separately for migration', async() => {
+    const { service, owner, cliHost, transactions } = setup({
+      piReadiness: async() => ({
+        status: 'ready', modelId: 'endpoint/model', modelIds: ['endpoint/model']
+      })
+    })
+    transactions.getRunTransaction.mockReturnValue(undefined)
+    const request = {
+      text: 'Remember this detail.',
+      workspacePath: '',
+      selection: { mode: 'agent' as const, permissionMode: 'request' as const, templateIds: [] },
+      documentHandleId: 'handle-1',
+      documentId: 'doc-1',
+      documentUri: 'untitled://doc-1',
+      markdown: 'Document',
+      documentRevision: 1
+    }
+    const first = await service.sendAndWait(owner, request)
+    const second = await service.sendAndWait(owner, {
+      ...request, conversationId: first.conversationId, text: 'What was the detail?'
+    })
+    expect(second.conversationId).toBe(first.conversationId)
+    expect(cliHost.requests[1]?.messages).toEqual([{ role: 'user', content: 'What was the detail?' }])
+    expect(cliHost.requests[1]?.loadLegacyHistory?.()).toEqual([
+      { role: 'user', content: 'Remember this detail.' },
+      { role: 'assistant', content: 'Done' }
+    ])
+    service.dispose()
+  })
+
   it('keeps legacy history while publishing only the usable Pi configuration', async() => {
     let readiness: AiReadiness = { status: 'missing', setupIssue: 'provider', modelIds: [] }
     const { service, events, owner } = setup({ piReadiness: async() => readiness })

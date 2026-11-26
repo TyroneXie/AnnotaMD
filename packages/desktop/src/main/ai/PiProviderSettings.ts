@@ -72,7 +72,7 @@ export const modelsEndpoint = (provider: PiProviderEntry): string => {
   return provider.kind === 'anthropic' ? base + '/v1/models' : base + '/models'
 }
 
-const apiName = (provider: PiProviderEntry): string => {
+export const apiName = (provider: PiProviderEntry): string => {
   if (provider.kind === 'anthropic') return 'anthropic-messages'
   return provider.apiFormat === 'responses' ? 'openai-responses' : 'openai-completions'
 }

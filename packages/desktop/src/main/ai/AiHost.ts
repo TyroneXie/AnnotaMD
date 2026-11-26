@@ -6,7 +6,8 @@ import type {
   AiAttachment,
   AiApprovalDecision,
   AiPermissionMode,
-  AiReadiness
+  AiReadiness,
+  AiContextIssue
 } from '@shared/types/aiWorkspace'
 
 export type AiHostProvider =
@@ -64,6 +65,7 @@ export interface AiHostRunRequest {
   conversationId: string
   config: AiHostConfig
   messages: AiHostMessage[]
+  loadLegacyHistory?: () => AiHostMessage[]
   mode?: 'ask' | 'agent' | 'selection'
   workspacePath?: string
   additionalWorkspacePaths?: string[]
@@ -121,6 +123,7 @@ export type AiHostEvent =
     output?: unknown
     isError: boolean
   }
+  | { type: 'context-compaction'; runId: string; active: boolean }
   | { type: 'response-complete'; runId: string }
   | { type: 'run-finished'; runId: string; inputTokens?: number; outputTokens?: number }
   | { type: 'run-stopped'; runId: string }
@@ -134,6 +137,7 @@ export interface AiHost {
   testConnection(config: AiHostConfig): Promise<AiHostConnectionResult>
   run(request: AiHostRunRequest, emit: (event: AiHostEvent) => void): Promise<string>
   stop(runId: string): Promise<boolean>
+  deleteConversation?(conversationId: string): Promise<void>
   resolveApproval?(
     runId: string,
     approvalId: string,
@@ -145,6 +149,15 @@ export interface AiHost {
 export interface ActiveCliRun {
   child: ChildProcessWithoutNullStreams
   stopped: boolean
+}
+
+export class AiContextError extends Error {
+  constructor(readonly issue: AiContextIssue) {
+    super(issue === 'compactionFailed'
+      ? 'Could not compact this conversation. Retry or start a new chat.'
+      : 'The model context limit was exceeded. Shorten the input or start a new chat.')
+    this.name = 'AiContextError'
+  }
 }
 
 export class AiRunStoppedError extends Error {

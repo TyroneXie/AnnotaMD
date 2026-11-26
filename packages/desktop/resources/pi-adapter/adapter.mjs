@@ -6,6 +6,7 @@ import {
   createReadTool,
   createWriteTool
 } from '@earendil-works/pi-coding-agent'
+import { isContextOverflow } from '@earendil-works/pi-ai'
 import { Type } from 'typebox'
 
 const PROTOCOL_VERSION = 1
@@ -459,6 +460,41 @@ export default function annotaMDPiAdapter (pi) {
         reason: error instanceof Error ? error.message : 'The approval request failed.'
       }
     }
+  })
+
+  let prompt
+  let hasEarlierContext = false
+  let usedTools = false
+  let overflowed = false
+  pi.on('before_agent_start', (event, ctx) => {
+    prompt = event.prompt
+    hasEarlierContext = ctx.sessionManager.buildSessionProjection?.().messages.some(message => (
+      message.role === 'user' || message.role === 'compactionSummary'
+    )) ?? true
+    usedTools = false
+    overflowed = false
+  })
+  pi.on('session_before_compact', (event) => {
+    // With no older history or tool results, a retry would reuse the same
+    // oversized input. Let the user shorten it instead of summarizing it.
+    if (prompt && event.reason === 'overflow' && event.willRetry && !hasEarlierContext && !usedTools) {
+      return { cancel: true }
+    }
+  })
+  pi.on('turn_end', (event) => {
+    usedTools ||= Boolean(event.toolResults?.length)
+    overflowed = event.message.stopReason === 'error' && isContextOverflow(event.message)
+  })
+  pi.on('agent_before_settle', (event, ctx) => {
+    if (event.outcome !== 'error' || !overflowed || usedTools || !prompt) return
+    // Keep the failed prompt in the transcript without sending it again when
+    // the user submits a shorter version. Leave any turn with tool effects intact.
+    const entry = ctx.sessionManager.getBranch().findLast(candidate => (
+      candidate.type === 'message' && candidate.message.role === 'user'
+    ))
+    const content = entry?.message.content
+    if (!entry || !Array.isArray(content) || content[0]?.text !== prompt) return
+    return { entries: [...event.entries, { type: 'context_edit', targetId: entry.id, replacement: null }] }
   })
 
   pi.on('session_start', (_event, ctx) => {

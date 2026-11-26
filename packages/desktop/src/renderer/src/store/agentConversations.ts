@@ -5,6 +5,7 @@ import type {
   AiApprovalRequest,
   AiChangeSet,
   AiChangeSetResolveRequest,
+  AiContextIssue,
   AiConversation,
   AiConversationCreateRequest,
   AiMessage,
@@ -32,6 +33,8 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
     initialized: false,
     loading: false,
     error: '',
+    contextIssue: undefined as AiContextIssue | undefined,
+    compactingConversations: new Set<string>(),
     changeSetResolvingId: '',
     changeSetErrors: {} as Record<string, string>,
     eventsSubscribed: false,
@@ -41,6 +44,9 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
   getters: {
     activeConversation(state): AiConversation | undefined {
       return state.items.find(conversation => conversation.id === state.activeId)
+    },
+    compacting(state): boolean {
+      return state.compactingConversations.has(state.activeId)
     },
     activeMessages(state): AiMessage[] {
       return state.messages
@@ -55,7 +61,13 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
       this.items = sortConversations(this.items)
     },
 
+    clearError(): void {
+      this.error = ''
+      this.contextIssue = undefined
+    },
+
     applySnapshot(snapshot: AiWorkspaceSnapshot): void {
+      this.compactingConversations = new Set(snapshot.compactingConversationIds)
       this.readiness = snapshot.readiness
       useAiSettingsStore().applyAgentReadiness(snapshot.readiness, snapshot.configs)
       this.items = sortConversations(snapshot.conversations)
@@ -65,7 +77,7 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
       this.pendingApprovals = []
       this.running = snapshot.running
       this.activeTurnId = snapshot.activeTurnId ?? ''
-      this.error = ''
+      this.clearError()
     },
 
     subscribeToEvents(): void {
@@ -96,6 +108,7 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
           }
           return
         case 'conversation-deleted':
+          this.compactingConversations.delete(event.conversationId)
           this.items = this.items.filter(conversation => conversation.id !== event.conversationId)
           if (this.activeId === event.conversationId) {
             this.activeId = ''
@@ -107,6 +120,7 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
           }
           return
         case 'conversation-selected':
+          this.clearError()
           this.activeId = event.conversationId
           this.messages = event.messages
           this.changeSets = event.changeSets
@@ -117,7 +131,11 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
           if (event.conversationId !== this.activeId) return
           this.running = true
           this.activeTurnId = event.turnId
-          this.error = ''
+          this.clearError()
+          return
+        case 'context-compaction':
+          if (event.active) this.compactingConversations.add(event.conversationId)
+          else this.compactingConversations.delete(event.conversationId)
           return
         case 'message': {
           if (event.conversationId !== this.activeId) return
@@ -169,6 +187,7 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
           this.pendingApprovals = this.pendingApprovals.filter(item => item.id !== event.approvalId)
           return
         case 'turn-finished':
+          this.compactingConversations.delete(event.conversationId)
           if (event.conversationId !== this.activeId) return
           this.running = false
           this.activeTurnId = ''
@@ -178,10 +197,12 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
           this.pendingApprovals = []
           return
         case 'turn-error':
+          this.compactingConversations.delete(event.conversationId)
           if (event.conversationId !== this.activeId) return
           this.running = false
           this.activeTurnId = ''
           this.error = event.message
+          this.contextIssue = event.contextIssue
           this.messages = this.messages.map(message => (
             message.status === 'streaming' ? { ...message, status: 'failed' } : message
           ))
@@ -193,7 +214,7 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
       if (this.loading || (this.initialized && !force)) return
       this.subscribeToEvents()
       this.loading = true
-      this.error = ''
+      this.clearError()
       try {
         this.applySnapshot(await window.electron.ipcRenderer.invoke('annotamd::ai::snapshot'))
         this.initialized = true
@@ -206,7 +227,7 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
     },
 
     async create(request: AiConversationCreateRequest): Promise<AiConversation> {
-      this.error = ''
+      this.clearError()
       const conversation = await window.electron.ipcRenderer.invoke(
         'annotamd::ai::conversations:create',
         request
@@ -224,7 +245,7 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
     async select(id: string, force = false): Promise<void> {
       if (!force && id === this.activeId) return
       this.loading = true
-      this.error = ''
+      this.clearError()
       try {
         const contents = await window.electron.ipcRenderer.invoke(
           'annotamd::ai::conversations:select',
@@ -244,7 +265,7 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
     },
 
     async delete(id: string): Promise<void> {
-      this.error = ''
+      this.clearError()
       try {
         if (!await window.electron.ipcRenderer.invoke('annotamd::ai::conversations:delete', id)) return
         this.items = this.items.filter(conversation => conversation.id !== id)
@@ -263,7 +284,7 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
     async rename(id: string, title: string): Promise<AiConversation | undefined> {
       const normalizedTitle = title.replace(/\s+/g, ' ').trim()
       if (!normalizedTitle) return undefined
-      this.error = ''
+      this.clearError()
       try {
         const conversation = await window.electron.ipcRenderer.invoke(
           'annotamd::ai::conversations:rename',
@@ -278,7 +299,7 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
     },
 
     async send(request: AiSendRequest): Promise<void> {
-      this.error = ''
+      this.clearError()
       try {
         const result = await window.electron.ipcRenderer.invoke('annotamd::ai::send', request)
         this.activeId = result.conversationId
@@ -321,7 +342,7 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
     },
 
     async retry(request: AiRetryRequest): Promise<void> {
-      this.error = ''
+      this.clearError()
       try {
         const result = await window.electron.ipcRenderer.invoke('annotamd::ai::retry', request)
         this.activeId = result.conversationId

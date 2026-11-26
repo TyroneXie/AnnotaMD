@@ -39,6 +39,7 @@ import { matchesAiConversationIdentity } from '@shared/types/aiConversationIdent
 import type { AiSelectionRequest, AiSelectionResult } from '@shared/types/aiSelection'
 import { parseSelectionResult, selectionPrompt } from './selectionPrompt'
 import {
+  AiContextError,
   AiRunStoppedError,
   type AiHost,
   type AiHostConfig,
@@ -98,6 +99,9 @@ export interface AiWorkspaceServiceOptions {
 }
 
 interface ActiveRun {
+  userMessageId: string
+  controller?: AbortController
+  compacting?: boolean
   conversationId: string
   turnId: string
   startedAt: number
@@ -176,6 +180,7 @@ export class AiWorkspaceService {
   private documentTransactions?: AiDocumentTransactionProvider
   private readonly owners = new Map<number, AiWorkspaceOwner>()
   private readonly active = new Map<string, ActiveRun>()
+  private readonly pendingConversations = new Set<string>()
   private readonly selectionRuns = new Map<string, { ownerId: number; controller: AbortController }>()
 
   constructor(options: AiWorkspaceServiceOptions) {
@@ -208,7 +213,11 @@ export class AiWorkspaceService {
     const activeConversationId = this.store.getActiveConversationId()
     const readiness = await this.getReadiness()
     const configs = await this.visibleConfigs(readiness)
+    const compactingConversationIds = [...this.active.values()]
+      .filter(run => run.compacting)
+      .map(run => run.conversationId)
     return {
+      ...(compactingConversationIds.length ? { compactingConversationIds } : {}),
       readiness,
       configs,
       conversations: this.store.listConversations(),
@@ -446,8 +455,7 @@ export class AiWorkspaceService {
 
   async deleteConversation(owner: AiWorkspaceOwner, id: string): Promise<boolean> {
     this.track(owner)
-    const running = this.active.get(id)
-    if (running) {
+    if (this.active.has(id) || this.pendingConversations.has(id)) {
       throw new Error('Stop the running Agent turn before deleting this conversation.')
     }
     const pendingReview = this.store.listChangeSets(id).some(changeSet => (
@@ -456,9 +464,17 @@ export class AiWorkspaceService {
     if (pendingReview) {
       throw new Error('Keep or roll back the Agent document changes before deleting this conversation.')
     }
-    const deleted = this.store.deleteConversation(id)
-    if (deleted) this.emit({ type: 'conversation-deleted', conversationId: id })
-    return deleted
+    const conversation = this.store.getConversation(id)
+    if (!conversation) return false
+    this.pendingConversations.add(id)
+    try {
+      if (conversation.provider === 'pi') await this.piHost.deleteConversation?.(id)
+      const deleted = this.store.deleteConversation(id)
+      if (deleted) this.emit({ type: 'conversation-deleted', conversationId: id })
+      return deleted
+    } finally {
+      this.pendingConversations.delete(id)
+    }
   }
 
   listTemplates(owner: AiWorkspaceOwner): AiTemplate[] {
@@ -509,6 +525,9 @@ export class AiWorkspaceService {
       }, () => {})
       controller.signal.throwIfAborted()
       return parseSelectionResult(output)
+    } catch (error) {
+      if (error instanceof AiContextError) return { kind: 'context-overflow' }
+      throw error
     } finally {
       this.selectionRuns.delete(request.requestId)
     }
@@ -593,7 +612,7 @@ export class AiWorkspaceService {
     )) {
       conversation = undefined
     }
-    if (conversation && this.active.has(conversation.id)) {
+    if (conversation && (this.active.has(conversation.id) || this.pendingConversations.has(conversation.id))) {
       throw new Error('This conversation already has a running turn.')
     }
     if (!conversation) {
@@ -621,6 +640,7 @@ export class AiWorkspaceService {
     }
     this.store.setActiveConversationId(conversation.id)
 
+    this.pendingConversations.add(conversation.id)
     const turnId = this.createId()
     let scopeToken: string | undefined
     let runRequest = request
@@ -692,6 +712,8 @@ export class AiWorkspaceService {
       }
       const active: ActiveRun = {
         conversationId: conversation.id,
+        userMessageId: userMessage.id,
+        ...(config.provider === 'pi' ? { controller: new AbortController() } : {}),
         turnId,
         startedAt,
         summaryMessageId: summaryMessage.id,
@@ -746,7 +768,9 @@ export class AiWorkspaceService {
       }
       started?.(result)
 
-      const hostMessages = this.hostMessages(conversation)
+      const hostMessages = config.provider === 'pi'
+        ? [...this.systemMessages(conversation), { role: 'user' as const, content: text }]
+        : this.hostMessages(conversation)
       void this.runTurn(
         active,
         config,
@@ -770,6 +794,8 @@ export class AiWorkspaceService {
       if (scopeToken) this.documentScopes?.revokeScope(scopeToken)
       this.documentScopes?.revokeRun(turnId)
       throw error
+    } finally {
+      this.pendingConversations.delete(conversation.id)
     }
   }
 
@@ -791,6 +817,10 @@ export class AiWorkspaceService {
     if (active.scopeToken) {
       this.documentScopes?.revokeScope(active.scopeToken)
       active.scopeToken = undefined
+    }
+    if (active.controller) {
+      active.controller.abort(new AiRunStoppedError())
+      return true
     }
     return await active.host.stop(active.turnId)
   }
@@ -826,7 +856,8 @@ export class AiWorkspaceService {
         this.documentScopes?.revokeScope(run.scopeToken)
         run.scopeToken = undefined
       }
-      await run.host.stop(run.turnId)
+      if (run.controller) run.controller.abort(new AiRunStoppedError())
+      else await run.host.stop(run.turnId)
     }))
     return matching.length
   }
@@ -875,7 +906,8 @@ export class AiWorkspaceService {
     this.selectionRuns.clear()
     for (const run of this.active.values()) {
       if (run.scopeToken) this.documentScopes?.revokeScope(run.scopeToken)
-      void run.host.stop(run.turnId)
+      if (run.controller) run.controller.abort(new AiRunStoppedError())
+      else void run.host.stop(run.turnId)
     }
     this.active.clear()
     this.apiHost.dispose()
@@ -911,6 +943,14 @@ export class AiWorkspaceService {
           conversation.permissionMode
         ),
         messages,
+        ...(active.controller ? {
+          signal: active.controller.signal,
+          loadLegacyHistory: () => {
+            const history = this.store.listMessages(conversation.id)
+            const currentIndex = history.findIndex(message => message.id === active.userMessageId)
+            return this.textHistory(history.slice(0, currentIndex).filter(message => message.status === 'complete'))
+          }
+        } : {}),
         mode: conversation.mode,
         workspacePath: cliWorkspacePath || undefined,
         ...(additionalWorkspacePaths.length ? { additionalWorkspacePaths } : {}),
@@ -970,7 +1010,8 @@ export class AiWorkspaceService {
           conversationId: conversation.id,
           turnId: active.turnId,
           message: error instanceof Error ? error.message : String(error),
-          retryable: true
+          retryable: true,
+          ...(error instanceof AiContextError ? { contextIssue: error.issue } : {})
         })
       }
       active.complete?.({
@@ -1005,6 +1046,11 @@ export class AiWorkspaceService {
   }
 
   private onHostEvent(active: ActiveRun, event: AiHostEvent): void {
+    if (event.type === 'context-compaction') {
+      active.compacting = event.active
+      this.emit({ type: 'context-compaction', conversationId: active.conversationId, active: event.active })
+      return
+    }
     if (event.type === 'approval-requested') {
       this.emit({
         type: 'approval-requested',
@@ -1205,13 +1251,20 @@ export class AiWorkspaceService {
     })
   }
 
-  private hostMessages(conversation: AiConversation): AiHostMessage[] {
+  private systemMessages(conversation: AiConversation): AiHostMessage[] {
     const templates = new Map(this.store.listTemplates().map(template => [template.id, template]))
     const system = conversation.templateIds
       .map(id => templates.get(id)?.content)
       .filter((content): content is string => Boolean(content))
-    const history = this.store.listMessages(conversation.id)
-      .filter(message => message.role === 'user' || message.role === 'assistant')
+    return system.map(content => ({ role: 'system', content }))
+  }
+
+  private hostMessages(conversation: AiConversation): AiHostMessage[] {
+    return [...this.systemMessages(conversation), ...this.textHistory(this.store.listMessages(conversation.id))]
+  }
+
+  private textHistory(history: AiMessage[]): AiHostMessage[] {
+    return history.filter(message => message.role === 'user' || message.role === 'assistant')
       .filter(message => message.content.length > 0)
       .reduce<AiHostMessage[]>((messages, message) => {
         const role = message.role as 'user' | 'assistant'
@@ -1220,7 +1273,6 @@ export class AiWorkspaceService {
         else messages.push({ role, content: message.content })
         return messages
       }, [])
-    return [...system.map(content => ({ role: 'system' as const, content })), ...history]
   }
 
   private persistRunChangeSet(active: ActiveRun): void {

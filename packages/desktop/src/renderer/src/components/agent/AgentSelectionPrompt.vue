@@ -133,7 +133,7 @@ import zhCN from '../../../../../static/locales/zh-CN.json'
 interface ISelectionTurnView {
   instruction: string
   text: string
-  kind: AiSelectionResult['kind']
+  kind: Exclude<AiSelectionResult['kind'], 'context-overflow'>
   replacementMarkdown?: string
   applied: boolean
 }
@@ -274,6 +274,10 @@ const submit = async (): Promise<void> => {
       modelId: settings.selectedAgentModel
     })
     if (requestId !== id) return
+    if (response.kind === 'context-overflow') {
+      error.value = t('contextOverflow')
+      return
+    }
     const turn: ISelectionTurnView = {
       instruction: prompt,
       text: response.text,

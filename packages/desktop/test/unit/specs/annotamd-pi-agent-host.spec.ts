@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -29,6 +29,7 @@ class FakePiRuntime {
   }
 
   readonly prompts: string[] = []
+  readonly autoCompactionSettings: boolean[] = []
   readonly responses: Array<{ requestId: string; response: { value: string } | { cancelled: true } }> = []
   abortCalls = 0
   disposeCalls = 0
@@ -48,6 +49,10 @@ class FakePiRuntime {
 
   async getAvailableThinkingLevels(): Promise<string[]> {
     return ['off', 'high', 'xhigh']
+  }
+
+  async setAutoCompaction(enabled: boolean): Promise<void> {
+    this.autoCompactionSettings.push(enabled)
   }
 
   async prompt(message: string): Promise<void> {
@@ -381,7 +386,7 @@ describe('PiAgentHost', () => {
       // The runtime now always targets the endpoint configured in AnnotaMD.
       model: 'test-endpoint/test-model',
       thinkingLevel: 'high',
-      noSession: true
+      sessionFile: expect.stringMatching(/\.jsonl$/)
     })
     expect(runtime.prompts[0]).toContain('Shell, grep, find, ls, and direct filesystem writes are unavailable.')
     runtime.emitMessage(extensionRequest('snapshot-1', {
@@ -680,6 +685,95 @@ describe('PiAgentHost', () => {
     await stopped
     expect(runtimes[0]?.abortCalls).toBe(1)
     expect(runtimes[0]?.disposeCalls).toBe(1)
+  })
+
+  it('seeds legacy messages once and resumes the same Pi file with only the current prompt', async() => {
+    const { host, runtimes, runtimeOptions } = createHarness()
+    const loadLegacyHistory = vi.fn(() => [
+      { role: 'user' as const, content: 'Legacy question' },
+      { role: 'assistant' as const, content: 'Legacy answer' }
+    ])
+    const first = host.run(runRequest({ loadLegacyHistory }), () => {})
+    await vi.waitFor(() => expect(runtimes[0]?.prompts).toHaveLength(1))
+    const sessionFile = runtimeOptions[0]?.sessionFile
+    expect(sessionFile).toBeTruthy()
+    const entries = readFileSync(sessionFile!, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+    expect(entries).toMatchObject([
+      { type: 'session', version: 3 },
+      { message: { role: 'user', content: [{ text: 'Legacy question' }] } },
+      { parentId: entries[1].id, message: { role: 'assistant', content: [{ text: 'Legacy answer' }] } }
+    ])
+    expect(runtimes[0]?.prompts[0]).not.toContain('Legacy question')
+    expect(runtimes[0]?.autoCompactionSettings).toEqual([true])
+    runtimes[0]!.emitMessage({ type: 'agent_settled' })
+    await first
+
+    const second = host.run(runRequest({ runId: 'run-2', loadLegacyHistory }), () => {})
+    await vi.waitFor(() => expect(runtimes[1]?.prompts).toHaveLength(1))
+    expect(runtimeOptions[1]?.sessionFile).toBe(sessionFile)
+    expect(loadLegacyHistory).toHaveBeenCalledTimes(1)
+    runtimes[1]!.emitMessage({ type: 'agent_settled' })
+    await second
+
+    await host.deleteConversation('conversation-1')
+    expect(existsSync(sessionFile!)).toBe(false)
+  })
+
+  it('waits through a recoverable provider overflow and lets Pi finish the same turn', async() => {
+    const { host, runtimes } = createHarness()
+    const events: AiHostEvent[] = []
+    const result = host.run(runRequest(), event => events.push(event))
+    await vi.waitFor(() => expect(runtimes[0]?.prompts).toHaveLength(1))
+    const runtime = runtimes[0]!
+    runtime.emitMessage({ type: 'message_end', message: {
+      role: 'assistant', stopReason: 'error', errorMessage: 'context_length_exceeded'
+    } })
+    runtime.emitMessage({ type: 'agent_end', willRetry: true })
+    runtime.emitMessage({ type: 'compaction_start', reason: 'overflow' })
+    runtime.emitMessage({ type: 'compaction_end', reason: 'overflow', willRetry: true, result: {} })
+    runtime.emitMessage({ type: 'message_end', message: {
+      role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'Recovered answer' }]
+    } })
+    runtime.emitMessage({ type: 'agent_settled' })
+    await expect(result).resolves.toBe('Recovered answer')
+    expect(runtime.prompts).toHaveLength(1)
+    expect(events.filter(event => event.type === 'context-compaction')).toEqual([
+      { type: 'context-compaction', runId: 'run-1', active: true },
+      { type: 'context-compaction', runId: 'run-1', active: false }
+    ])
+    expect(events.some(event => event.type === 'run-error')).toBe(false)
+  })
+
+  it('reports a failed native compaction only after Pi settles', async() => {
+    const { host, runtimes } = createHarness()
+    const result = host.run(runRequest(), () => {})
+    const failed = expect(result).rejects.toMatchObject({ issue: 'compactionFailed' })
+    await vi.waitFor(() => expect(runtimes[0]?.prompts).toHaveLength(1))
+    const runtime = runtimes[0]!
+    runtime.emitMessage({ type: 'message_end', message: {
+      role: 'assistant', stopReason: 'error', errorMessage: 'context_length_exceeded'
+    } })
+    runtime.emitMessage({ type: 'compaction_start', reason: 'overflow' })
+    runtime.emitMessage({ type: 'compaction_end', reason: 'overflow', errorMessage: 'Summary request failed' })
+    expect(runtime.disposeCalls).toBe(0)
+    runtime.emitMessage({ type: 'agent_settled' })
+    await failed
+  })
+
+  it('classifies terminal overflow and explicitly disables compression for a selection', async() => {
+    const { host, runtimes, runtimeOptions } = createHarness()
+    const result = host.run(runRequest({ mode: 'selection', documentScopeToken: undefined }), () => {})
+    const failed = expect(result).rejects.toMatchObject({ issue: 'overflow' })
+    await vi.waitFor(() => expect(runtimes[0]?.prompts).toHaveLength(1))
+    const runtime = runtimes[0]!
+    expect(runtime.autoCompactionSettings).toEqual([false])
+    expect(runtimeOptions[0]).toMatchObject({ noSession: true, noTools: true })
+    expect(runtimeOptions[0]?.sessionFile).toBeUndefined()
+    runtime.emitMessage({ type: 'message_end', message: {
+      role: 'assistant', stopReason: 'error', errorMessage: 'maximum context length is 128000 tokens'
+    } })
+    runtime.emitMessage({ type: 'agent_settled' })
+    await failed
   })
 
   it('maps Pi process failures to run-error and requires document scope for conversations', async() => {

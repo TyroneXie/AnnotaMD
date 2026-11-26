@@ -232,7 +232,15 @@
       </template>
     </template>
     <div
-      v-if="running && !hasVisibleRunningState"
+      v-if="running && compacting"
+      class="annotamd-agent-compacting"
+      data-testid="ai-compacting"
+      role="status"
+    >
+      {{ t('annotamd.agentWorkspace.compacting') }}
+    </div>
+    <div
+      v-else-if="running && !hasVisibleRunningState"
       class="annotamd-agent-thinking"
       role="status"
     >
@@ -265,6 +273,7 @@ import { renderAgentMarkdown } from './agentMarkdown'
 const props = defineProps<{
   messages: readonly AiMessage[]
   running: boolean
+  compacting?: boolean
   suggestions: readonly string[]
 }>()
 const emit = defineEmits<{
@@ -627,6 +636,7 @@ onBeforeUnmount(() => {
 .annotamd-agent-code-block code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: clamp(10px, calc(var(--annotamd-agent-font-size, 12px) - 1px), 17px); line-height: 1.55; }
 .annotamd-agent-message-error { display: flex; align-items: center; gap: 6px; margin: 0; color: #ef4444; font-size: clamp(11px, calc(var(--annotamd-agent-font-size, 12px) - 2px), 16px); }
 .annotamd-agent-message-error button { padding: 0; color: inherit; border: 0; background: transparent; cursor: pointer; text-decoration: underline; }
+.annotamd-agent-compacting { padding: 8px 11px; color: var(--annotamd-muted); font-size: 11px; }
 .annotamd-agent-thinking { display: inline-flex; gap: 4px; padding: 8px 11px; }
 .annotamd-agent-thinking span { width: 5px; height: 5px; border-radius: 50%; background: var(--annotamd-muted); animation: ai-thinking 1s infinite alternate; }
 .annotamd-agent-thinking span:nth-child(2) { animation-delay: .2s; }

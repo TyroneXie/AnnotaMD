@@ -53,6 +53,7 @@ export interface LaunchResult {
 }
 
 export interface LaunchOptions {
+  userDataDir?: string
   // When true, sets ANNOTAMD_ERROR_INTERACTION=1 in the launch env so
   // src/main/exceptionHandler.ts suppresses the modal "Unexpected error"
   // dialog. Only crash-guard specs that explicitly call expectNoRendererErrors
@@ -70,7 +71,7 @@ export const launchElectron = async(
   const executablePath = packagedExecutable || getElectronPath()
   // Development launches pass the project root so Electron reads package.json.
   // Passing out/main/index.js directly bypasses package.json and breaks __static path resolution.
-  const userDataDir = trackTempDir(getTempPath())
+  const userDataDir = options.userDataDir ?? trackTempDir(getTempPath())
   let entry = projectRoot
   if (!packagedExecutable && process.env.ANNOTAMD_TEST_BACKGROUND === '1') {
     fs.mkdirSync(userDataDir, { recursive: true })

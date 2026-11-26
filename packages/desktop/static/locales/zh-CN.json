@@ -1187,6 +1187,7 @@
       "remove": "建议删除选中文字。",
       "applied": "已替换选区，可撤销",
       "stale": "文档已变化，本次改写未应用。",
+      "contextOverflow": "已超出模型的上下文上限。请缩小选区或缩短问题。",
       "dragHint": "拖动引文可移动面板"
     },
     "agentWorkspace": {
@@ -1247,6 +1248,11 @@
         "mcp": "调用 MCP 工具",
         "dynamic": "调用工具",
         "webSearch": "搜索网页"
+      },
+      "compacting": "正在压缩上下文…",
+      "contextIssue": {
+        "overflow": "已超出模型的上下文上限。请缩短本轮输入，或新建对话继续。",
+        "compactionFailed": "上下文压缩失败。可在当前对话重试，或新建对话继续。"
       },
       "messageFailed": "AI 未能完成本轮任务。",
       "retryMessage": "重试",

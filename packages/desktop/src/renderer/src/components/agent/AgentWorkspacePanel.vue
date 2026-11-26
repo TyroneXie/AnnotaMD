@@ -29,9 +29,12 @@
         class="annotamd-agent-error"
         role="alert"
       >
-        <span>{{ conversations.error }}</span>
+        <span>{{ conversations.contextIssue
+          ? t(`annotamd.agentWorkspace.contextIssue.${conversations.contextIssue}`)
+          : conversations.error }}</span>
         <button
           type="button"
+          v-if="!conversations.contextIssue"
           data-testid="ai-retry-snapshot"
           @click="refresh"
         >
@@ -61,6 +64,7 @@
       <AgentMessageTimeline
         :messages="conversations.messages"
         :running="conversations.running"
+        :compacting="conversations.compacting"
         :suggestions="suggestedPrompts"
         @retry="retryMessage"
         @select-suggestion="applySuggestedPrompt"
@@ -316,6 +320,7 @@ const refresh = async (): Promise<void> => {
 watch(
   [
     () => conversations.activeId,
+    () => conversations.compacting,
     () => conversations.messages.map(message => `${message.id}:${message.content.length}`).join('|'),
     () => conversations.changeSets.map(changeSet => `${changeSet.id}:${changeSet.status}`).join('|')
   ],

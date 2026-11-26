@@ -41,6 +41,7 @@ export interface PiAdapterHandshake {
 export interface PiRpcSessionState {
   model?: { provider?: string; id?: string }
   isStreaming: boolean
+  autoCompactionEnabled?: boolean
   sessionFile?: string
   sessionId: string
   sessionName?: string
@@ -63,6 +64,7 @@ export interface PiRpcProcessOptions {
   model?: string
   thinkingLevel?: string
   noSession?: boolean
+  sessionFile?: string
   noTools?: boolean
   spawnProcess?: typeof spawn
 }
@@ -266,7 +268,7 @@ export class PiRpcProcessManager {
     this.process = spawnProcess(options.executablePath, [
       ...(options.executableArgs ?? []),
       '--mode', 'rpc',
-      ...(options.noSession ? ['--no-session'] : []),
+      ...(options.sessionFile ? ['--session', options.sessionFile] : options.noSession ? ['--no-session'] : []),
       '--no-extensions',
       '--no-skills',
       '--no-prompt-templates',
@@ -409,6 +411,10 @@ export class PiRpcProcessManager {
       title: state.sessionName,
       sessionFile: state.sessionFile
     }
+  }
+
+  async setAutoCompaction(enabled: boolean): Promise<void> {
+    responseData(await this.transport.request({ type: 'set_auto_compaction', enabled }), 'set_auto_compaction')
   }
 
   async prompt(message: string): Promise<void> {

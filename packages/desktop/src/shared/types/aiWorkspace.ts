@@ -361,6 +361,7 @@ export interface AiWorkspaceSnapshot {
   changeSets: AiChangeSet[]
   running: boolean
   activeTurnId?: string
+  compactingConversationIds?: string[]
 }
 
 export const AI_MAX_API_RETRIES_MIN = 0
@@ -417,6 +418,8 @@ export interface AiRetryRequest {
   selectionText?: string
 }
 
+export type AiContextIssue = 'overflow' | 'compactionFailed'
+
 export type AiWorkspaceEvent =
   | { type: 'snapshot'; snapshot: AiWorkspaceSnapshot }
   | { type: 'readiness'; readiness: AiReadiness; configs?: AiConfigSummary[] }
@@ -430,6 +433,7 @@ export type AiWorkspaceEvent =
     changeSets: AiChangeSet[]
   }
   | { type: 'turn-started'; conversationId: string; turnId: string }
+  | { type: 'context-compaction'; conversationId: string; active: boolean }
   | {
     type: 'message-delta'
     conversationId: string
@@ -457,4 +461,5 @@ export type AiWorkspaceEvent =
     turnId?: string
     message: string
     retryable: boolean
+    contextIssue?: AiContextIssue
   }
