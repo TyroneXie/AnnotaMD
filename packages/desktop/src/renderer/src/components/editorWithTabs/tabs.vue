@@ -49,7 +49,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useEditorStore } from '@/store/editor'
 import { useLayoutStore } from '@/store/layout'
 import CommentPaneToggle from '@/components/titleBar/CommentPaneToggle.vue'
@@ -78,6 +78,7 @@ const tabContainer = ref<HTMLElement | null>(null)
 const tabDropContainer = ref<HTMLElement | null>(null)
 let autoScroller: AutoScroller | null = null
 let drake: dragula.Drake | null = null
+let activeTabScrollFrame: number | null = null
 
 // Computed properties
 
@@ -197,8 +198,15 @@ const handleContextMenu = (event: MouseEvent, tab: IFileState) => {
 watch(
   () => currentFile.value?.id,
   () => {
-    nextTick(scrollActiveTabIntoView)
-  }
+    if (activeTabScrollFrame !== null) cancelAnimationFrame(activeTabScrollFrame)
+    // Let the editor restore its viewport first, so measuring the strip
+    // doesn't force a separate full-document layout during Vue's update.
+    activeTabScrollFrame = requestAnimationFrame(() => {
+      activeTabScrollFrame = null
+      scrollActiveTabIntoView()
+    })
+  },
+  { flush: 'post' }
 )
 
 onMounted(() => {
@@ -254,6 +262,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (activeTabScrollFrame !== null) cancelAnimationFrame(activeTabScrollFrame)
   const tabsEl = tabContainer.value
   if (tabsEl) {
     tabsEl.removeEventListener('wheel', handleTabScroll)

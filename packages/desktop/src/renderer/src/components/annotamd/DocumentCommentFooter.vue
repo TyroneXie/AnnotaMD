@@ -258,25 +258,6 @@
         </button>
       </div>
     </article>
-
-    <div class="annotamd-document-composer">
-      <textarea
-        v-model="draftBody"
-        rows="4"
-        :placeholder="t('annotamd.comments.documentPlaceholder')"
-        @keydown.meta.enter.prevent="submitComment"
-        @keydown.ctrl.enter.prevent="submitComment"
-      />
-      <div class="annotamd-document-composer-footer">
-        <button
-          type="button"
-          :disabled="!draftBody.trim()"
-          @click="submitComment"
-        >
-          {{ t('annotamd.comments.send') }}
-        </button>
-      </div>
-    </div>
   </section>
 </template>
 
@@ -300,7 +281,6 @@ const formatMessageTime = (createdAt: number): string =>
   formatCommentTimestamp(createdAt, locale.value)
 const { currentFile } = storeToRefs(editorStore)
 
-const draftBody = ref('')
 const editingId = ref<string | null>(null)
 const editBody = ref('')
 const editingReplyId = ref<string | null>(null)
@@ -312,11 +292,6 @@ const filePath = computed(() => currentFile.value?.pathname ?? '')
 const documentComments = computed(() =>
   commentStore.commentsForFile(filePath.value).filter((comment) => comment.scope === 'document')
 )
-const submitComment = (): void => {
-  if (!filePath.value || !draftBody.value.trim()) return
-  commentStore.addDocumentComment(filePath.value, draftBody.value)
-  draftBody.value = ''
-}
 
 const saveEdit = (id: string): void => {
   if (!filePath.value) return
@@ -429,20 +404,14 @@ onBeforeUnmount(() => {
   user-select: text;
 }
 
-.annotamd-document-comment,
-.annotamd-document-composer {
+.annotamd-document-comment {
   max-width: 100%;
   box-sizing: border-box;
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--ui-divider);
   border-radius: 10px;
-  background: var(--ui-paper);
-}
-
-.annotamd-document-comment {
   margin-bottom: 12px;
   padding: 12px 14px;
   background: var(--ui-panel);
-  border-color: var(--ui-divider);
 }
 
 .annotamd-document-comment-top {
@@ -606,8 +575,7 @@ onBeforeUnmount(() => {
 .annotamd-document-comment-top button,
 .annotamd-document-actions button,
 .annotamd-document-message-actions button,
-.annotamd-document-reply-editor button,
-.annotamd-document-composer button {
+.annotamd-document-reply-editor button {
   height: 26px;
   padding: 0 8px;
   border: 0;
@@ -655,8 +623,7 @@ onBeforeUnmount(() => {
 }
 
 .annotamd-document-editor,
-.annotamd-document-reply-editor textarea,
-.annotamd-document-composer textarea {
+.annotamd-document-reply-editor textarea {
   width: calc(100% - 24px);
   box-sizing: border-box;
   margin: 10px 12px;
@@ -673,8 +640,7 @@ onBeforeUnmount(() => {
 }
 
 .annotamd-document-editor:focus,
-.annotamd-document-reply-editor textarea:focus,
-.annotamd-document-composer textarea:focus {
+.annotamd-document-reply-editor textarea:focus {
   border-color: var(--annotamd-blue);
   box-shadow: 0 0 0 2px rgba(51, 112, 255, 0.12);
 }
@@ -687,34 +653,14 @@ onBeforeUnmount(() => {
   margin-bottom: 12px;
 }
 
-.annotamd-document-reply-editor button,
-.annotamd-document-composer button {
+.annotamd-document-reply-editor button {
   margin-right: 12px;
   background: #3370ff;
   color: #fff;
 }
 
-.annotamd-document-reply-editor button:disabled,
-.annotamd-document-composer button:disabled {
+.annotamd-document-reply-editor button:disabled {
   background: var(--ui-control);
   color: #a0a6b0;
-}
-
-.annotamd-document-composer {
-  display: flex;
-  flex-direction: column;
-  padding-top: 2px;
-  border-color: var(--ui-border);
-  background: var(--ui-panel);
-  box-shadow: none;
-}
-
-.annotamd-document-composer-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  min-width: 0;
-  padding: 0 0 12px 12px;
 }
 </style>

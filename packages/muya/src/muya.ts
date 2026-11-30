@@ -32,6 +32,7 @@ import { isAnyListState, isAtxHeadingState, isCodeBlockState } from './state/typ
 import { setIconTheme } from './ui/iconThemes';
 import { Ui } from './ui/ui';
 import { deepClone } from './utils';
+import { CodeBlockLineNumberLayout } from './utils/codeBlockLineNumbers';
 import { encodeImageSrc } from './utils/image';
 import StrikethroughLineOverlay from './utils/strikethroughLines';
 import './assets/styles/blockSyntax.css';
@@ -142,6 +143,7 @@ export class Muya {
     public options: IMuyaOptions = MUYA_DEFAULT_OPTIONS;
     public eventCenter: EventCenter;
     public domNode: HTMLElement;
+    public readonly codeBlockLineNumberLayout: CodeBlockLineNumberLayout;
     public editor: Editor;
     public ui: Ui;
     public i18n: I18n;
@@ -154,6 +156,7 @@ export class Muya {
         setIconTheme(this.options.iconTheme ?? 'tabler');
         this.eventCenter = new EventCenter();
         this.domNode = getContainer(element, this.options);
+        this.codeBlockLineNumberLayout = new CodeBlockLineNumberLayout(this.domNode);
         // this.domNode[BLOCK_DOM_PROPERTY] = this;
         this.editor = new Editor(this);
         this.ui = new Ui(this);
@@ -1801,6 +1804,7 @@ export class Muya {
     }
 
     destroy() {
+        this.codeBlockLineNumberLayout.reset();
         this._strikethroughLineOverlay?.destroy();
         this._strikethroughLineOverlay = null;
         this.eventCenter.detachAllDomEvents();

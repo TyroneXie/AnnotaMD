@@ -580,16 +580,6 @@ export const useAnnotaMDCommentsStore = defineStore('annotamdComments', {
       this.activeCommentId = commentId
     },
 
-    addDocumentComment(filePath: string, body: string): AnnotaMDComment | null {
-      if (!filePath || !body.trim()) return null
-
-      return this.addComment(filePath, {
-        scope: 'document',
-        quote: '全文级 Agent 批注',
-        body
-      })
-    },
-
     addComment(
       filePath: string,
       payload: {

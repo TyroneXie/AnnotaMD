@@ -29,11 +29,6 @@ class CodeBlock extends Parent {
 
         codeBlock.append(langInput);
         codeBlock.append(code);
-        // CodeBlockContent is first created before its parent chain exists.
-        // Render once more after attachment so code-only rich markers can be
-        // recognized on the initial WYSIWYG pass, including language-less
-        // fenced blocks that never trigger the async language loader.
-        code.lastContentInDescendant()?.update();
         codeBlock._createCollapseIndicator();
         codeBlock._createCaption();
 
@@ -41,16 +36,12 @@ class CodeBlock extends Parent {
         // .mu-code's overflow (hidden/auto) does not clip the left-side gutter.
         // The pre already has position:relative and padding-left:2.5em for this.
         const lnWrapper = (code as { lineNumbersWrapper?: HTMLElement | null }).lineNumbersWrapper;
-        if (lnWrapper) {
+        if (lnWrapper)
             codeBlock.domNode!.appendChild(lnWrapper);
-            // The gutter fills from CodeBlockContent.update(), a no-op until the
-            // tree is wired. The language-load callback below re-runs it, but
-            // language-less / unknown-language / indented blocks never load one —
-            // seed them here so first render fills the gutter regardless of language.
-            requestAnimationFrame(() => {
-                codeBlock.lastContentInDescendant()?.update();
-            });
-        }
+
+        // Now that the parent chain and gutter exist, render the rich markers
+        // and fill the gutter together before the first layout.
+        code.lastContentInDescendant()?.update();
 
         if (lang) {
             requestAnimationFrame(() => {

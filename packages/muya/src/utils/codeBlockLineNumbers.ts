@@ -39,15 +39,12 @@ export function syncLineNumbersSpans(wrapper: HTMLElement, count: number): void 
     }
 }
 
-// Measure the actual visual top of every logical line using Range API, then
-// set `top` on each span so line numbers align correctly in wrap mode (where
-// a single logical line can span multiple visual rows).
-//
-// Must run after layout (call via requestAnimationFrame).
-export function repositionLineNumberSpans(
+// Measure every logical line before writing to the gutter. A style write
+// between two Range reads can force Chromium to lay out the document again.
+export function measureLineNumberSpans(
     wrapper: HTMLElement,
     codeEl: HTMLElement,
-): void {
+): (() => void) | undefined {
     const spans = Array.from(wrapper.children) as HTMLElement[];
     if (spans.length === 0)
         return;
@@ -62,13 +59,14 @@ export function repositionLineNumberSpans(
     }
 
     // Walk all text nodes once, positioning each span when we cross a line start.
-    const walker = document.createTreeWalker(codeEl, NodeFilter.SHOW_TEXT);
-    const range = document.createRange();
+    const walker = codeEl.ownerDocument.createTreeWalker(codeEl, NodeFilter.SHOW_TEXT);
+    const range = codeEl.ownerDocument.createRange();
 
     let nodeStart = 0;
     let lineIdx = 0;
     const lineH = Number.parseFloat(getComputedStyle(wrapper).lineHeight) || 24;
     const codeHeight = Math.max(codeEl.scrollHeight, codeEl.getBoundingClientRect().height);
+    const tops: number[] = [];
     let lastTop = 0;
     // Origin = the measured top of the first logical line. A collapsed range's
     // rect top sits at the text/caret box (below the line-box leading), so
@@ -104,8 +102,7 @@ export function repositionLineNumberSpans(
             ) {
                 top = lineIdx > 0 ? lastTop + lineH : 0;
             }
-            if (lineIdx < spans.length)
-                spans[lineIdx].style.top = `${top}px`;
+            tops.push(top);
             lastTop = top;
             lineIdx++;
         }
@@ -118,10 +115,154 @@ export function repositionLineNumberSpans(
     // final "\n", or the single line of a wholly empty code block. The first
     // line is always flush with the top; later ones stack one line-height below
     // their predecessor.
-    if (lineIdx < spans.length) {
-        for (let i = lineIdx; i < spans.length; i++) {
-            const prevTop = i > 0 ? Number.parseFloat(spans[i - 1].style.top || '0') : 0;
-            spans[i].style.top = i > 0 ? `${prevTop + lineH}px` : '0px';
+    while (tops.length < spans.length)
+        tops.push(tops.length === 0 ? 0 : tops[tops.length - 1] + lineH);
+
+    return () => {
+        for (const [index, span] of spans.entries())
+            span.style.top = `${tops[index]}px`;
+        wrapper.classList.add('is-positioned');
+    };
+}
+
+interface CodeGutter {
+    code: HTMLElement;
+    wrapper: HTMLElement;
+    dirty: boolean;
+}
+
+export class CodeBlockLineNumberLayout {
+    private readonly gutters = new Map<Element, CodeGutter>();
+    private readonly nearby = new Set<CodeGutter>();
+    private readonly pending = new Set<CodeGutter>();
+    private frame: number | null = null;
+
+    private readonly resize = typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(entries => {
+            for (const { target } of entries) {
+                const gutter = this.gutters.get(target);
+                if (gutter)
+                    this.invalidate(gutter);
+            }
+        });
+
+    private readonly intersection = typeof IntersectionObserver === 'undefined'
+        ? null
+        : new IntersectionObserver(entries => {
+            for (const { target, isIntersecting } of entries) {
+                const gutter = this.gutters.get(target);
+                if (!gutter)
+                    continue;
+                if (isIntersecting) {
+                    this.nearby.add(gutter);
+                    this.schedule(gutter);
+                }
+                else {
+                    this.nearby.delete(gutter);
+                    this.pending.delete(gutter);
+                }
+            }
+        }, { rootMargin: '240px 0px', scrollMargin: '240px 0px' });
+
+    private readonly removals = new MutationObserver(records => {
+        for (const { removedNodes } of records) {
+            for (const node of removedNodes) {
+                if (!(node instanceof Element))
+                    continue;
+                this.removeDetached(node);
+                node.querySelectorAll('.mu-codeblock-content').forEach(code => this.removeDetached(code));
+            }
         }
+    });
+
+    constructor(private readonly root: HTMLElement) {}
+
+    update(code: HTMLElement, wrapper: HTMLElement): void {
+        let gutter = this.gutters.get(code);
+        if (!gutter) {
+            if (this.gutters.size === 0)
+                this.removals.observe(this.root, { childList: true, subtree: true });
+            gutter = { code, wrapper, dirty: true };
+            this.gutters.set(code, gutter);
+            this.resize?.observe(code);
+            if (this.intersection)
+                this.intersection.observe(code);
+            else
+                this.nearby.add(gutter);
+        }
+        this.invalidate(gutter);
+    }
+
+    // The tab switch restores scroll before showing the editor. Position the
+    // first viewport now, since IntersectionObserver reports it after layout.
+    flushViewport(): void {
+        if (this.gutters.size === 0)
+            return;
+        const viewport = this.root.getBoundingClientRect();
+        const visible = [];
+        for (const gutter of this.gutters.values()) {
+            if (!gutter.dirty || !gutter.code.isConnected)
+                continue;
+            const rect = gutter.code.getBoundingClientRect();
+            if (rect.height > 0 && rect.bottom > viewport.top && rect.top < viewport.bottom)
+                visible.push(gutter);
+        }
+        this.flush(visible);
+    }
+
+    reset(): void {
+        this.resize?.disconnect();
+        this.intersection?.disconnect();
+        this.removals.disconnect();
+        this.gutters.clear();
+        this.nearby.clear();
+        this.pending.clear();
+        if (this.frame !== null)
+            cancelAnimationFrame(this.frame);
+        this.frame = null;
+    }
+
+    private removeDetached(code: Element): void {
+        const gutter = this.gutters.get(code);
+        if (!gutter || this.root.contains(code))
+            return;
+        this.resize?.unobserve(code);
+        this.intersection?.unobserve(code);
+        this.gutters.delete(code);
+        this.nearby.delete(gutter);
+        this.pending.delete(gutter);
+        if (this.gutters.size === 0)
+            this.removals.disconnect();
+    }
+
+    private invalidate(gutter: CodeGutter): void {
+        gutter.dirty = true;
+        if (this.nearby.has(gutter))
+            this.schedule(gutter);
+    }
+
+    private schedule(gutter: CodeGutter): void {
+        if (!gutter.dirty)
+            return;
+        this.pending.add(gutter);
+        this.frame ??= requestAnimationFrame(() => {
+            this.frame = null;
+            this.flush(this.pending);
+            this.pending.clear();
+        });
+    }
+
+    private flush(gutters: Iterable<CodeGutter>): void {
+        const writes: (() => void)[] = [];
+        for (const gutter of gutters) {
+            if (!gutter.dirty || !gutter.code.isConnected || !gutter.wrapper.isConnected)
+                continue;
+            const write = measureLineNumberSpans(gutter.wrapper, gutter.code);
+            if (write)
+                writes.push(write);
+            gutter.dirty = false;
+        }
+        writes.forEach(write => write());
     }
 }

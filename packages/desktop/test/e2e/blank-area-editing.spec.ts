@@ -78,16 +78,12 @@ for (const [name, source, selector] of editableCases) {
   })
 }
 
-test('document comment, selection comment, find and Agent inputs paint a caret when clicked', async() => {
+test('selection comment, find and Agent inputs paint a caret when clicked', async() => {
   const markdown = 'Paragraph source\n\nFollowing paragraph\n'
   const { app, page, filePath } = await launchWithMarkdown(markdown, { suppressErrorDialog: true })
   try {
     await useCurrentRenderer(page, app, markdown, filePath)
-    const footer = page.locator('.annotamd-document-comment-mount textarea')
-    await footer.click()
-    await expectNativeCaret(page, footer)
-    await page.keyboard.insertText('Comment draft')
-    await expect(footer).toHaveValue('Comment draft')
+    await expect(page.locator('.annotamd-document-comments')).toHaveCount(0)
 
     await sendIpcToRenderer(app, 'annotamd::editor-edit-action', 'find')
     const find = page.locator('.search-bar input').first()
@@ -295,16 +291,45 @@ test('double clicking a word preserves word selection and document structure', a
   }
 })
 
-test('blank space to the right of text and comment controls do not insert document lines', async() => {
+test('blank space to the right of text and existing document comments do not insert document lines', async() => {
   const markdown = 'Short paragraph\n\nFollowing paragraph\n'
-  const { app, page } = await launchWithMarkdown(markdown, { suppressErrorDialog: true })
+  const { app, page, filePath } = await launchWithMarkdown(markdown, { suppressErrorDialog: true })
   try {
-    await useCurrentRenderer(page, app, markdown)
+    await useCurrentRenderer(page, app, markdown, filePath)
     const before = await state(page)
     const text = (await page.locator('.mu-paragraph-content').first().boundingBox())!
     await page.mouse.dblclick(text.x + text.width - 10, text.y + text.height / 2)
     expect(await state(page)).toEqual(before)
-    await page.locator('.annotamd-document-comment-mount textarea').dblclick()
+    await page.evaluate(async({ filePath, markdown }) => {
+      const current = await window.electron.ipcRenderer.invoke('annotamd::comments::load', filePath, markdown)
+      const now = Date.now()
+      await window.electron.ipcRenderer.invoke('annotamd::comments::replace', {
+        filePath,
+        markdown,
+        expectedRevision: current.revision,
+        comments: [{
+          id: 'existing-document-comment',
+          filePath,
+          scope: 'document',
+          quote: 'Document comment',
+          body: 'Existing feedback',
+          resolved: false,
+          createdAt: now,
+          updatedAt: now,
+          replies: []
+        }]
+      })
+    }, { filePath, markdown })
+    const footer = page.locator('.annotamd-document-comments')
+    await expect(footer).toContainText('Existing feedback')
+    await expect(footer.locator('textarea')).toHaveCount(0)
+    await footer.locator('.annotamd-document-actions button').click()
+    const reply = footer.locator('.annotamd-document-reply-editor textarea')
+    await reply.dblclick()
+    await expectNativeCaret(page, reply)
+    await page.keyboard.insertText('Reply to existing feedback')
+    await footer.locator('.annotamd-document-reply-editor button').click()
+    await expect(footer.locator('.annotamd-document-replies')).toContainText('Reply to existing feedback')
     expect(await state(page)).toEqual(before)
     await expectNoRendererErrors(app)
   } finally {

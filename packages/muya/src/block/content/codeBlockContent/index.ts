@@ -10,7 +10,7 @@ import type Code from '../../commonMark/codeBlock/code';
 import type HTMLPreview from '../../commonMark/html/htmlPreview';
 import { HTML_TAGS, VOID_HTML_TAGS } from '../../../config';
 import { adjustOffset, escapeHTML, firstWordOfInfo } from '../../../utils';
-import { computeLineCount, repositionLineNumberSpans, syncLineNumbersSpans } from '../../../utils/codeBlockLineNumbers';
+import { computeLineCount, syncLineNumbersSpans } from '../../../utils/codeBlockLineNumbers';
 import { getHighlightHtml, MARKER_HASH } from '../../../utils/highlightHTML';
 import prism, { loadedLanguages, transformAliasToOrigin, walkTokens } from '../../../utils/prism/index';
 import Content from '../../base/content';
@@ -213,7 +213,6 @@ class CodeBlockContent extends Format {
     }
 
     private _lastLineCount = -1;
-    private _lineNumberResizeObserver: ResizeObserver | null = null;
 
     private _updateLineNumbers(text: string) {
         if (!this.muya.options.codeBlockLineNumbers)
@@ -226,23 +225,7 @@ class CodeBlockContent extends Format {
             syncLineNumbersSpans(wrapper, count);
             this._lastLineCount = count;
         }
-        this._observeLineNumberResize(wrapper);
-    }
-
-    // Re-measure the gutter after any code-block reflow (initial render, font /
-    // wrap change, content edit, viewport resize). Fires post-layout, so it
-    // can't read stale positions; owns all repositioning.
-    private _observeLineNumberResize(wrapper: HTMLElement) {
-        if (this._lineNumberResizeObserver != null || typeof ResizeObserver === 'undefined')
-            return;
-        const codeEl = this.domNode!;
-        this._lineNumberResizeObserver = new ResizeObserver(() => {
-            if (codeEl.isConnected && wrapper.isConnected)
-                repositionLineNumberSpans(wrapper, codeEl);
-            else
-                this._lineNumberResizeObserver?.disconnect();
-        });
-        this._lineNumberResizeObserver.observe(codeEl);
+        this.muya.codeBlockLineNumberLayout.update(this.domNode!, wrapper);
     }
 
     override inputHandler(event: Event): void {

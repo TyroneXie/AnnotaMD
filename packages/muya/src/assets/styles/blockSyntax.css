@@ -709,6 +709,7 @@ body.dark .mu-container blockquote {
     top: 40px;
     left: 0;
     z-index: 0;
+    visibility: hidden;
 
     width: 2.5em;
 
@@ -720,6 +721,10 @@ body.dark .mu-container blockquote {
     user-select: none;
 
     pointer-events: none;
+}
+
+.mu-line-numbers-rows.is-positioned {
+    visibility: inherit;
 }
 
 .mu-line-numbers-rows > span {

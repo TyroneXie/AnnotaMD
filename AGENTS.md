@@ -250,6 +250,12 @@
 - 推荐做法：新文件只走一次 `file-loaded`，已有标签切换走 `file-changed`；引用定义按 JSON state revision 缓存，`setContent` 或 OT dispatch 后失效，同一 revision 不重复扫描。
 - 验证方式：用 CPU profile 确认不再出现 `TableCellContent → _collectReferenceDefinitions → getState → deepClone` 热点；用 `referenceDefinitionCache.spec.ts` 覆盖缓存与失效，并在 Electron 中核对真实文档的表格/单元格数量和 Markdown 往返内容。
 
+### 代码块密集文档的页签切换
+
+- 现象：已打开的文档含数百个代码块时，反复切回仍有明显停顿。逐行交替读写行号位置会反复触发布局。代码块在首帧再次渲染，加上目录标签和页签栏的同步测量，使正文在滚动恢复前后额外布局。
+- 推荐做法：共享行号观察器，按视口附近范围处理，集中读取 Range 矩形后再写入行号位置。挂载行号容器后复用代码块的初次渲染，在同一帧依次恢复正文滚动和页签栏位置，目录使用显式标题避免溢出测量。
+- 验证方式：用真实代码块密集文档，在相同窗口、目录、字体和滚动条件下，开启行号与自动换行后重复切换。记录点击至第二帧的中位数并用 Chromium 跟踪检查布局次数。Electron 回归覆盖视口外行号延迟计算、窗口缩放、滚动位置、光标、撤销和溢出页签定位。
+
 ### 分支、提交与发布产物一致性
 
 - 现象：开发过程中某个性能或功能改动在实验分支验证有效，但 `main`/Release 仍表现为旧逻辑。

@@ -17,7 +17,7 @@
       @close="agentSelection = null"
     />
     <Teleport
-      v-if="documentCommentFooterReady && hasDocumentContent"
+      v-if="documentCommentFooterReady && hasDocumentComments"
       :to="documentCommentFooterTarget"
     >
       <AnnotaMDDocumentCommentFooter />
@@ -349,7 +349,9 @@ const tableChecker = reactive({
   rows: 4,
   columns: 3
 })
-const hasDocumentContent = computed(() => (props.markdown ?? '').trim().length > 0)
+const hasDocumentComments = computed(() =>
+  currentFileComments.value.some((comment) => comment.scope === 'document')
+)
 const documentCommentFooterTargetId = `annotamd-document-comment-footer-${Math.random()
   .toString(36)
   .slice(2)}`
@@ -1033,7 +1035,7 @@ watch(spellcheckerLanguage, (value, oldValue) => {
 
 watch(currentFile, (value, oldValue) => {
   if (value && value !== oldValue) {
-    scrollToCursor(0)
+    if (fileScrollRestoreFrame === null) scrollToCursor(0)
     // Hide float tools if needed.
     if (editor.value) {
       editor.value.hideAllFloatTools()
@@ -1587,28 +1589,41 @@ const scrollToCursor = (duration = 300) => {
   })
 }
 
-const scrollToCords = (y: number) => {
-  const container = getScrollContainer()
-  if (!container) return
-  // Depending on how much the user previously scrolled, sometimes the container has not fully rendered all elements.
-  // Hence, container.scrollHeight < [saved scrollTop]
-  // What we need to do is to temporarily add a padding to the container so that we can actually set the scrollTop without getting clamped.
+let fileScrollRestoreFrame: number | null = null
+let scrollRestorePadding: { element: HTMLElement; extra: number } | null = null
 
-  const maxScrollHeight = container.scrollHeight - container.clientHeight // max scroll height is actually calculated as such
-  if (y > maxScrollHeight) {
-    const editorId = container.firstElementChild as HTMLElement | null
-    if (editorId) {
-      editorId.style.paddingBottom = `${y - maxScrollHeight + 100}px` // 100px is the default editor padding
-      // attach a resize observer so we know when to remove the padding when it is of the "correct" height
-      resizeObserverForEditor.observe(editorId)
-    }
-  }
-  requestAnimationFrame(() => {
-    if (!container) return
-    // wait for the padding to be applied (if any)
-    container.style.visibility = 'visible'
-    container.style.pointerEvents = 'auto'
+const clearScrollRestorePadding = () => {
+  if (!scrollRestorePadding) return
+  const { element } = scrollRestorePadding
+  resizeObserverForEditor.unobserve(element)
+  element.style.paddingBottom = ''
+  scrollRestorePadding = null
+}
+
+const cancelFileScrollRestore = () => {
+  if (fileScrollRestoreFrame !== null) cancelAnimationFrame(fileScrollRestoreFrame)
+  fileScrollRestoreFrame = null
+  clearScrollRestorePadding()
+}
+
+const restoreFileScroll = (container: HTMLElement, y: number) => {
+  // Restore before the browser paints the new tab, once Vue has updated its
+  // layout. A visibility toggle would invalidate styles across the document.
+  fileScrollRestoreFrame = requestAnimationFrame(() => {
+    fileScrollRestoreFrame = null
     container.scrollTop = y
+    const extra = y > 0 ? y - container.scrollTop : 0
+    const content = container.firstElementChild as HTMLElement | null
+    if (extra > 1 && content) {
+      // Images can finish loading after this frame. Allow the saved offset
+      // until the document is tall enough to hold it without extra padding.
+      const padding = Number.parseFloat(getComputedStyle(content).paddingBottom) || 0
+      content.style.paddingBottom = `${padding + extra}px`
+      scrollRestorePadding = { element: content, extra }
+      resizeObserverForEditor.observe(content)
+      container.scrollTop = y
+    }
+    editor.value?.codeBlockLineNumberLayout.flushViewport()
   })
 }
 
@@ -1861,6 +1876,7 @@ interface FileLoadedPayload {
 const setMarkdownToEditor = (payload: unknown) => {
   const { id, markdown: newMarkdown, cursor: newCursor } = (payload ?? {}) as FileLoadedPayload
   if (editor.value) {
+    cancelFileScrollRestore()
     // `setContent` resets the document and clears the undo history; only set a
     // cursor afterwards (a freshly-opened file has no history to restore).
     editor.value.setContent(newMarkdown ?? '')
@@ -1917,6 +1933,7 @@ const handleFileChange = (payload: unknown) => {
   if (!editor.value) return
   const container = getScrollContainer()
   if (!container) return
+  cancelFileScrollRestore()
 
   if (typeof newMarkdown === 'string') {
     // Returning from source-code mode: the WYSIWYG engine is never unmounted
@@ -2028,12 +2045,8 @@ const handleFileChange = (payload: unknown) => {
   }
 
   if (typeof scrollTop === 'number') {
-    container.style.visibility = 'hidden'
-    container.style.pointerEvents = 'none'
-    scrollToCords(scrollTop)
+    restoreFileScroll(container, scrollTop)
   } else {
-    container.style.visibility = 'visible'
-    container.style.pointerEvents = 'auto'
     scrollToCursor(0)
   }
 }
@@ -2102,14 +2115,9 @@ const focusEditor = () => {
   editor.value?.focus()
 }
 
-// Focus a freshly opened/created tab's editor. The sibling `file-changed`
-// handler (emitted first, while the store commits the tab switch) hides the
-// editor and queues a `requestAnimationFrame` via `scrollToCords` to restore
-// it, and focus() is a no-op while the container is `visibility:hidden`. Our
-// rAF is registered after that restore rAF, so it runs once the editor is
-// visible; then take DOM focus (the engine's `focus()` only sets the selection
-// range — the contenteditable also needs focus or no caret blinks) and place
-// the caret at the document start.
+// Focus after the file-changed handler restores the tab's scroll position.
+// The engine sets the selection range, and the editable also needs DOM focus
+// for Chromium to show a blinking caret.
 const focusFreshEditor = () => {
   requestAnimationFrame(() => {
     const ed = editor.value
@@ -2142,17 +2150,11 @@ const handleScreenShot = (filePath?: unknown) => {
 }
 
 const handleResetPaddingBottom = () => {
+  if (!scrollRestorePadding) return
   const container = getScrollContainer()
   if (!container) return
-  const firstChild = container.firstElementChild as HTMLElement | null
-  if (!firstChild) return
-  const newScollableHeightWithoutPadding =
-    container.scrollHeight - container.clientHeight - parseFloat(firstChild.style.paddingBottom)
-
-  if (currentFile.value && newScollableHeightWithoutPadding > currentFile.value.scrollTop) {
-    container.style.paddingBottom = ''
-    resizeObserverForEditor.unobserve(firstChild) // unobserve #ag-editor-id since we have removed the padding
-  }
+  const naturalMax = container.scrollHeight - container.clientHeight - scrollRestorePadding.extra
+  if (naturalMax >= container.scrollTop) clearScrollRestorePadding()
 }
 
 const handleLanguageChanged = (newLocale?: unknown) => {
@@ -2632,6 +2634,7 @@ onBeforeUnmount(() => {
   }
   commentLeaveHandler = null
 
+  cancelFileScrollRestore()
   resizeObserverForEditor.disconnect()
   stickyTableHeader?.destroy()
   stickyTableHeader = null

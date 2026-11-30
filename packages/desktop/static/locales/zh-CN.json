@@ -1170,12 +1170,11 @@
       "agentReadable": "智能体可读",
       "localOnly": "仅本地",
       "emptyTitle": "还没有批注",
-      "emptyDescription": "选中文本后点击浮动工具栏的批注按钮；全文批注可在文档底部添加。",
+      "emptyDescription": "选中文本后点击浮动工具栏的批注按钮。",
       "documentAriaLabel": "智能体全文批注",
       "documentTitle": "智能体全文批注",
       "documentSummary": "{count} 条批注 · 仅存本机",
       "documentScope": "全文批注",
-      "documentPlaceholder": "记录给智能体的全文修改意见",
       "documentStorageDescription": "批注仅保存在本机，不会写入文档内容。"
     },
     "agentSelection": {

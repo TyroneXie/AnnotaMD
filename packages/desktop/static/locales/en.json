@@ -1170,12 +1170,11 @@
       "agentReadable": "Agent-readable",
       "localOnly": "Local only",
       "emptyTitle": "No comments yet",
-      "emptyDescription": "Select text and use the comment button in the floating toolbar. Add document comments at the bottom of the document.",
+      "emptyDescription": "Select text and use the comment button in the floating toolbar.",
       "documentAriaLabel": "Document comments for the Agent",
       "documentTitle": "Document-level Agent comments",
       "documentSummary": "{count} comments · stored locally",
       "documentScope": "Document comment",
-      "documentPlaceholder": "Describe document-wide changes for the Agent",
       "documentStorageDescription": "Comments stay on this device and do not change the document."
     },
     "agentSelection": {

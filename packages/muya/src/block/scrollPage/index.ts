@@ -97,6 +97,7 @@ export class ScrollPage extends Parent {
 
     updateState(state: TState[]) {
         const { muya } = this;
+        muya.codeBlockLineNumberLayout.reset();
         // Empty scrollPage dom
         this.empty();
         this.append(

@@ -30,7 +30,18 @@
       @node-click="handleClick"
       @node-expand="onExpand"
       @node-collapse="onCollapse"
-    />
+    >
+      <template #default="{ data }">
+        <!-- An explicit title avoids measuring every label during a file switch. -->
+        <ElText
+          truncated
+          class="el-tree-node__label"
+          :title="data.label"
+        >
+          {{ data.label }}
+        </ElText>
+      </template>
+    </el-tree>
   </div>
 </template>
 
@@ -43,6 +54,7 @@ import bus from '../../bus'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { ArrowRight } from '@element-plus/icons-vue'
+import { ElText } from 'element-plus'
 import { useAutoHideScrollbar } from '@/composables/useAutoHideScrollbar'
 
 const { t } = useI18n()

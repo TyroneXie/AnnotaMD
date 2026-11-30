@@ -33,6 +33,8 @@ const testPacks = {
       'src/ui/codeBlockLanguageSelector/__tests__/selectItem.spec.ts',
       'src/ui/codeBlockLanguageSelector/__tests__/render.spec.ts',
       'src/block/commonMark/codeBlock/__tests__/copyButton.spec.ts',
+      'src/block/commonMark/codeBlock/__tests__/lineNumbersGutter.spec.ts',
+      'src/utils/__tests__/codeBlockLineNumbers.spec.ts',
       'src/inlineRenderer/__tests__/wysiwygBlockMarkers.spec.ts',
       'src/utils/__tests__/headingNumber.spec.ts',
       'src/__tests__/formatClickEvents.spec.ts',
