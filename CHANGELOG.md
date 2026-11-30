@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.23.0 - 2026-11-30
+
+### Added
+
+- Ask AI supports follow-up questions in the same card and keeps earlier replies visible.
+- The Pi Agent sidebar automatically summarizes older context in long conversations and can continue a turn after a context limit is reached. The sidebar shows when context is being compacted.
+
+### Changed
+
+- Switching to documents with many code blocks is faster. Line numbers stay aligned with wrapped code, and each tab restores its scroll position.
+- Removed the document-wide comment entry at the end of the document. Existing document-wide comments can still be viewed and replied to.
+- The Ask AI card follows its text selection while scrolling and stays at the viewport edge when the selection moves offscreen. Requests that exceed the model context limit keep the draft and show an error.
+
+### Fixed
+
+- Deleting all the text inside an inline format removes its empty Markdown markers. Copying a link preserves its address, and links labelled with their URL copy as plain URLs.
+- Standalone URLs typed inside highlight blocks can resolve their page titles. Deleting a block while a title is loading keeps the editor responsive.
+
 ## 2.22.1 - 2026-11-24
 
 ### Fixed
