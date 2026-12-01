@@ -74,11 +74,17 @@ export const launchElectron = async(
   const userDataDir = options.userDataDir ?? trackTempDir(getTempPath())
   let entry = projectRoot
   if (!packagedExecutable && process.env.ANNOTAMD_TEST_BACKGROUND === '1') {
-    fs.mkdirSync(userDataDir, { recursive: true })
-    entry = path.join(userDataDir, 'background-launch.cjs')
-    fs.writeFileSync(entry, `
+    // Electron on Linux reports version "0.0" when launched with a bare script.
+    // Load a package so preference migrations see the real application version.
+    const { name, version } = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8'))
+    entry = path.join(userDataDir, 'background-app')
+    fs.mkdirSync(entry, { recursive: true })
+    fs.writeFileSync(path.join(entry, 'package.json'), JSON.stringify({ name, version, main: 'launch.cjs' }))
+    fs.writeFileSync(path.join(entry, 'launch.cjs'), `
       const { app, BrowserWindow } = require('electron')
       app.setAppPath(${JSON.stringify(projectRoot)})
+      // The test launcher directory is not a workspace to open.
+      process.argv.splice(1, 1)
       if (process.platform === 'darwin') app.setActivationPolicy('accessory')
       for (const method of ['show', 'showInactive', 'focus', 'moveTop']) {
         BrowserWindow.prototype[method] = function () {}
