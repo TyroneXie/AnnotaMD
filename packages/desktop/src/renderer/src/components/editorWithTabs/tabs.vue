@@ -306,7 +306,8 @@ onBeforeUnmount(() => {
   align-items: stretch;
   gap: 0;
   height: 40px;
-  padding: 0 8px;
+  padding: 0;
+  padding-inline-end: 8px;
   user-select: none;
   box-sizing: border-box;
   border-bottom: 1px solid var(--ui-divider);

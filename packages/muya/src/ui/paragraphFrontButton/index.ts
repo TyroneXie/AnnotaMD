@@ -153,9 +153,9 @@ export function frontButtonMainAxis(
     return (isLooseList ? paddingTop * 2 : paddingTop) + 8 + (isCollapsedSection ? 18 : 0);
 }
 
-export function frontButtonAnchorRect(element: HTMLElement): DOMRect {
+export function frontButtonAnchorRect(element: HTMLElement, height: number): DOMRect {
     const rect = (element.querySelector('table') ?? element).getBoundingClientRect();
-    return new DOMRect(rect.left, rect.top, rect.width, 24);
+    return new DOMRect(rect.left, rect.top, rect.width, height);
 }
 
 export function frontButtonBlockLabel(block: Parent) {
@@ -701,13 +701,14 @@ export class ParagraphFrontButton {
         }
 
         const updatePosition = () => {
+            const { offsetWidth, offsetHeight } = this._container;
             Object.assign(floatBox.style, {
-                width: `${this._container.offsetWidth}px`,
-                height: '24px',
+                width: `${offsetWidth}px`,
+                height: `${offsetHeight}px`,
             });
             const reference = {
                 contextElement: domNode!,
-                getBoundingClientRect: () => frontButtonAnchorRect(domNode!),
+                getBoundingClientRect: () => frontButtonAnchorRect(domNode!, offsetHeight),
             };
             computePosition(reference, floatBox, {
                 placement,

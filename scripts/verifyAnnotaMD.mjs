@@ -213,11 +213,12 @@ if (selectedPacks.includes('agent')) {
 
 if (selectedPacks.includes('menu')) {
   checks.push({
-    label: 'desktop product link branding test',
+    label: 'desktop menu and branding tests',
     command: path.join(root, 'packages/desktop/node_modules/.bin/vitest'),
     args: [
       'run',
       'test/unit/specs/annotamd-branding.spec.ts',
+      'test/unit/specs/annotamd-block-menu-style.spec.ts',
       'test/unit/specs/annotamd-diagram-controls.spec.ts',
       'test/unit/specs/annotamd-diagram-toolbar-style.spec.ts',
       'test/unit/specs/image-context-menu.spec.ts'

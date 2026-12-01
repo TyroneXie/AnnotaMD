@@ -3,7 +3,7 @@
     align-items: center;
     justify-content: center;
     min-width: 40px;
-    height: 24px;
+    height: 20px;
 }
 
 .mu-icon-wrapper {
@@ -12,7 +12,7 @@
     justify-content: center;
     box-sizing: border-box;
     min-width: 40px;
-    height: 24px;
+    height: 100%;
     overflow: hidden;
 
     padding: 0;
@@ -21,7 +21,7 @@
     font: inherit;
 
     border: 1px solid #dee0e3;
-    border-radius: 7px;
+    border-radius: 6px;
     background: #fff;
     cursor: pointer;
 
@@ -52,10 +52,10 @@
     justify-content: center;
     width: 24px;
     min-width: 24px;
-    height: 22px;
+    align-self: stretch;
     padding: 0;
     box-sizing: border-box;
-    border-radius: 7px 0 0 7px;
+    border-radius: 6px 0 0 6px;
     color: #3370ff;
     font-family:
         -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
@@ -78,15 +78,15 @@
 
 .mu-block-type-icon {
     display: block;
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
     object-fit: contain;
 }
 
 .mu-block-label-glyph .mu-action-icon,
 .mu-block-label-glyph .mu-action-icon svg {
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
 }
 
 .mu-block-label::before,
@@ -280,28 +280,26 @@
 .mu-block-grip {
     display: grid;
     box-sizing: border-box;
-    grid-template-columns: repeat(2, 2.5px);
-    grid-auto-rows: 2.5px;
-    gap: 2.5px 3px;
+    grid-template-columns: repeat(2, 2px);
+    grid-auto-rows: 2px;
+    gap: 2px 3px;
     align-content: center;
     justify-content: center;
     flex: 0 0 14px;
     width: 14px;
-    height: 22px;
+    align-self: stretch;
     border-left: 1px solid #eceff3;
     background: #fff;
 }
 
 .mu-block-grip i {
     display: block;
-    width: 2.5px;
-    height: 2.5px;
-    border-radius: 999px;
-    background: #a8afb8;
+    border-radius: 50%;
+    background: #858e9a;
 }
 
 .mu-icon-wrapper:hover .mu-block-grip i {
-    background: #8f959e;
+    background: #687280;
 }
 
 .mu-icon-wrapper:hover .mu-block-label.heading,

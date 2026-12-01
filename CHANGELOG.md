@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.24.0 - 2026-12-01
+
+### Added
+
+- The Agent sidebar restores the last selected conversation for each document. Documents without a conversation open with an empty chat.
+
+### Changed
+
+- The document uses the available editor width. One setting controls both side margins in the visual and source editors, with a 68 px minimum that leaves room for block controls.
+- The block action button is now 40 × 20 px, with six evenly spaced drag-handle dots. In the Capsule layout, the first tab aligns with the left edge of the editor card.
+
+### Fixed
+
+- Hovering the sidebar no longer triggers the document block button. The button and menu stay inside the editor, clear of the sidebar and list markers, and Escape dismisses the menu.
+- Left and right margins stay balanced when zooming or switching between the visual and source editors.
+
 ## 2.23.0 - 2026-11-30
 
 ### Added

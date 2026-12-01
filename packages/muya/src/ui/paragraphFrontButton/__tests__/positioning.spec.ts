@@ -35,7 +35,7 @@ describe('paragraph front button positioning', () => {
         element.style.lineHeight = '44px';
         element.style.paddingTop = '12px';
         element.getBoundingClientRect = () => new DOMRect(200, 100, 600, 800);
-        expect(frontButtonAnchorRect(element)).toEqual(new DOMRect(200, 100, 600, 24));
+        expect(frontButtonAnchorRect(element, 20)).toEqual(new DOMRect(200, 100, 600, 20));
     });
 
     it('anchors a table to its visible border below the figure padding', () => {
@@ -43,7 +43,7 @@ describe('paragraph front button positioning', () => {
         figure.innerHTML = '<table><tr><td>Header</td></tr></table>';
         figure.getBoundingClientRect = () => new DOMRect(200, 80, 600, 800);
         figure.querySelector('table')!.getBoundingClientRect = () => new DOMRect(200, 96, 600, 400);
-        expect(frontButtonAnchorRect(figure)).toEqual(new DOMRect(200, 96, 600, 24));
+        expect(frontButtonAnchorRect(figure, 20)).toEqual(new DOMRect(200, 96, 600, 20));
     });
 
     it('identifies raw HTML blocks instead of presenting them as plain text', () => {

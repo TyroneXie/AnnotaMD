@@ -98,6 +98,12 @@ test('a single saved side-margin value controls the responsive document', async(
     if (!await tocToggle.isVisible()) await clickMenuById(app, 'sideBarMenuItem')
     if (await tocToggle.getAttribute('aria-pressed') !== 'true') await tocToggle.click()
     await expect(page.locator('.side-bar-toc')).toBeVisible()
+    const firstTab = page.locator('.tabs-container > li').first()
+    await expect(firstTab).toBeVisible()
+    const tabInset = await firstTab.evaluate(tab =>
+      tab.getBoundingClientRect().left - tab.closest('.editor-tabs')!.getBoundingClientRect().left
+    )
+    expect(Math.abs(tabInset)).toBeLessThan(1)
 
     let settings = await openAppearance(app)
     const control = () => settings.locator('.pref-range-item').filter({ hasText: /Side margins|左右留白/ })
@@ -182,6 +188,18 @@ test('keeps the editor block menu off the sidebar toolbar at the minimum margin'
 
     await page.mouse.move((editorBox.x + block.x) / 2, blockY)
     await expect(wrapper).toHaveCSS('opacity', '1')
+    const gripDots = await wrapper.locator('.mu-block-grip i').evaluateAll(dots => {
+      const origin = dots[0]?.getBoundingClientRect()
+      return dots.map(dot => {
+        const { x, y, width, height } = dot.getBoundingClientRect()
+        return [x - origin!.x, y - origin!.y, width, height]
+      })
+    })
+    expect(gripDots).toEqual([
+      [0, 0, 2, 2], [5, 0, 2, 2],
+      [0, 4, 2, 2], [5, 4, 2, 2],
+      [0, 8, 2, 2], [5, 8, 2, 2]
+    ])
     await wrapper.locator('button.heading').click()
     await expect(menu.locator('..')).toHaveCSS('opacity', '1')
     await page.keyboard.press('Escape')
@@ -211,6 +229,7 @@ test('keeps the editor block menu off the sidebar toolbar at the minimum margin'
       expect(buttonBounds.x).toBeGreaterThanOrEqual(editorBounds.x)
       expect(buttonBounds.x + buttonBounds.width).toBeLessThanOrEqual(targetBounds.x - markerSpace)
       expect(buttonBounds.width).toBe(40)
+      expect(buttonBounds.height).toBe(20)
       expect(Math.abs(buttonBounds.y - targetBounds.y)).toBeLessThan(1)
 
       await button.click()

@@ -44,7 +44,7 @@ describe('AnnotaMD block menu typography', () => {
     expect(css).toMatch(/\.mu-block-label-glyph\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px;/s)
     expect(css).toMatch(/\.mu-list-icon\s*\{[^}]*height:\s*16px;/s)
     expect(css).toMatch(/\.mu-diagram-icon\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px;/s)
-    expect(css).toMatch(/\.mu-block-grip\s*\{[^}]*box-sizing:\s*border-box;[^}]*width:\s*16px;[^}]*height:\s*22px;/s)
+    expect(css).toMatch(/\.mu-block-grip\s*\{[^}]*grid-template-columns:\s*repeat\(2, 2px\);[^}]*grid-auto-rows:\s*2px;[^}]*gap:\s*2px 3px;/s)
     expect(css).toMatch(/\.mu-block-label\.heading \.mu-block-label-glyph\s*\{[^}]*font-size:\s*11px;/s)
   })
 
@@ -58,13 +58,13 @@ describe('AnnotaMD block menu typography', () => {
     expect(css).toMatch(/\.mu-table-icon\s+i\s*\{[^}]*width:\s*3px;[^}]*height:\s*3px;/s)
   })
 
-  it('uses smaller ordered-list markers without shrinking the block control', () => {
+  it('fits ordered-list markers in the compact block control', () => {
     const css = readFileSync(
       resolve(repoRoot, 'packages/muya/src/ui/paragraphFrontButton/index.css'),
       'utf8'
     )
 
-    expect(css).toMatch(/\.mu-front-button\s*\{[^}]*min-width:\s*48px;[^}]*height:\s*24px;/s)
+    expect(css).toMatch(/\.mu-front-button\s*\{[^}]*min-width:\s*40px;[^}]*height:\s*20px;/s)
     expect(css).toMatch(/\.mu-list-icon-marker\s*\{[^}]*font-size:\s*6px;/s)
   })
 
@@ -74,10 +74,10 @@ describe('AnnotaMD block menu typography', () => {
       'utf8'
     )
 
-    expect(css).toMatch(/\.mu-icon-wrapper\s*\{[^}]*height:\s*24px;/s)
+    expect(css).toMatch(/\.mu-icon-wrapper\s*\{[^}]*height:\s*100%;/s)
     expect(css).toMatch(/\.mu-icon-wrapper:focus-visible\s*\{[^}]*outline:\s*2px solid #3370ff;/s)
-    expect(css).toMatch(/\.mu-block-label\s*\{[^}]*height:\s*22px;/s)
-    expect(css).toMatch(/\.mu-block-grip\s*\{[^}]*height:\s*22px;/s)
+    expect(css).toMatch(/\.mu-block-label\s*\{[^}]*align-self:\s*stretch;/s)
+    expect(css).toMatch(/\.mu-block-grip\s*\{[^}]*align-self:\s*stretch;/s)
     expect(css).not.toContain('backdrop-filter: blur')
     expect(css).not.toMatch(/\.mu-icon-wrapper[^}]*box-shadow:/s)
     expect(css).not.toMatch(/\.mu-block-label\.diagram \.node[^}]*box-shadow:/s)
@@ -100,7 +100,7 @@ describe('AnnotaMD block menu typography', () => {
       'utf8'
     )
 
-    expect(css).toMatch(/\.mu-block-label-glyph \.mu-action-icon,\s*\.mu-block-label-glyph \.mu-action-icon svg\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px;/s)
+    expect(css).toMatch(/\.mu-block-label-glyph \.mu-action-icon,\s*\.mu-block-label-glyph \.mu-action-icon svg\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px;/s)
     expect(css).toMatch(/\.mu-block-label\.quote \.mu-block-label-glyph\s*\{[^}]*color:\s*#3370ff;/s)
   })
 })

@@ -41,7 +41,7 @@ test('compact block menu buttons are anchored to block top edges', async() => {
       const expected = await target.boundingBox()
       await expect.poll(async() => {
         const b = (await button.boundingBox())!
-        return Math.abs(b.height - 24)
+        return Math.abs(b.height - 20)
       }).toBeLessThan(1.5)
       const box = (await button.boundingBox())!
       expect(Math.abs(box.y - expected!.y)).toBeLessThan(1)
