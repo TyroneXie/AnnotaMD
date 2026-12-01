@@ -68,7 +68,7 @@
         <range
           :description="t('preferences.editor.textEditor.sidePadding')"
           :value="editorSidePadding"
-          :min="0"
+          :min="EDITOR_SIDE_PADDING_MIN"
           :max="240"
           :step="4"
           unit="px"
@@ -210,6 +210,7 @@ import { usePreferencesStore } from '@/store/preferences'
 import type { PreferencesState } from '@/store/preferences'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
+import { EDITOR_SIDE_PADDING_MIN } from '@shared/types/preferences'
 import themeMd from './theme.md?raw'
 import { themes as configThemes } from './config'
 import markdownToHtml from '@/util/markdownToHtml'

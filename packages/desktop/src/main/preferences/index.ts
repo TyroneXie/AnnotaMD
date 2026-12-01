@@ -46,6 +46,16 @@ class Preference extends TypedEmitter<PreferenceEvents> {
     this.store = new Store<IUserPreferences>({
       schema: schema as unknown as Schema<IUserPreferences>,
       name: PREFERENCES_FILE_NAME,
+      deserialize: (text) => {
+        const settings = JSON.parse(text) as IUserPreferences
+        const padding = settings?.editorSidePadding
+        const { minimum } = schema.editorSidePadding
+        // Bring previously valid margins up to the new minimum before schema validation.
+        if (typeof padding === 'number' && padding >= 0 && padding < minimum) {
+          settings.editorSidePadding = minimum
+        }
+        return settings
+      },
       migrations: {
         '0.18.6': (store) => {
           if (store.get('startUpAction') === 'lastState') {

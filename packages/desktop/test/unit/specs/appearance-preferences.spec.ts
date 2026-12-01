@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { EDITOR_SIDE_PADDING_MIN } from '@shared/types/preferences'
 
 const repoRoot = resolve(__dirname, '../../../../..')
 const read = (file: string) => readFileSync(resolve(repoRoot, file), 'utf8')
@@ -50,10 +51,11 @@ describe('appearance preferences', () => {
     const schema = JSON.parse(read('packages/desktop/src/main/preferences/schema.json'))
     const defaults = JSON.parse(read('packages/desktop/static/preference.json'))
     expect(schema.editorSidePadding.default).toBe(56)
-    expect(schema.editorSidePadding.minimum).toBe(0)
+    expect(EDITOR_SIDE_PADDING_MIN).toBe(8)
+    expect(schema.editorSidePadding.minimum).toBe(EDITOR_SIDE_PADDING_MIN)
     expect(defaults.editorSidePadding).toBe(56)
     const appearance = read('packages/desktop/src/renderer/src/prefComponents/theme/index.vue')
-    expect(appearance).toMatch(/:value="editorSidePadding"\s+:min="0"/)
+    expect(appearance).toMatch(/:value="editorSidePadding"\s+:min="EDITOR_SIDE_PADDING_MIN"/)
     expect(appearance).toContain(':max="240"')
     expect(appearance).not.toContain('editorAutoWidth')
     expect(appearance).not.toContain('editorLineWidth')

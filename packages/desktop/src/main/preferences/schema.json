@@ -156,7 +156,7 @@
   "editorSidePadding": {
     "description": "Theme--Space on each side of the document in pixels.",
     "type": "number",
-    "minimum": 0,
+    "minimum": 8,
     "maximum": 240,
     "default": 56
   },

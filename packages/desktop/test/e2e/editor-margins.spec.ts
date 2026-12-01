@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import type { ElectronApplication } from '@playwright/test'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import {
   clickMenuById,
   enterSourceMode,
@@ -118,11 +119,15 @@ test('a single saved side-margin value controls the responsive document', async(
     await expectMargins(page, wysiwyg, 20)
     await input().fill('0')
     await input().press('Tab')
-    await expectMargins(page, wysiwyg, 0)
+    await expect(input()).toHaveValue('8')
+    await expectMargins(page, wysiwyg, 8)
     await closeAppearance(app, settings)
     settings = await openAppearance(app)
-    await expect(input()).toHaveValue('0')
+    await expect(input()).toHaveValue('8')
     await expect(control().getByRole('button', { name: / -$/ })).toBeDisabled()
+    await input().fill('0')
+    await input().press('Tab')
+    await expect(input()).toHaveValue('8')
     await settings.screenshot({ path: '/tmp/annotamd-margin-settings.png' })
     await closeAppearance(app, settings)
 
@@ -130,16 +135,60 @@ test('a single saved side-margin value controls the responsive document', async(
     for (const factor of [0.875, 1.125, 1]) {
       await sendIpcToRenderer(app, 'annotamd::window-zoom', factor)
       await expect.poll(() => page.evaluate(() => devicePixelRatio)).toBeCloseTo(baseScale * factor)
-      await expectMargins(page, wysiwyg, 0)
+      await expectMargins(page, wysiwyg, 8)
     }
     await page.screenshot({ path: '/tmp/annotamd-margin-document.png' })
     const commentToggle = page.locator('.editor-tabs .comment-pane-toggle')
     await commentToggle.click()
     await expect(page.locator('.annotamd-comment-pane')).toBeVisible()
-    await expectMargins(page, wysiwyg, 0)
+    await expectMargins(page, wysiwyg, 8)
     await commentToggle.click()
     await enterSourceMode(page, app)
-    await expectMargins(page, source, 0)
+    await expectMargins(page, source, 8)
+    await expectNoRendererErrors(app)
+  } finally { await app.close() }
+})
+
+test('keeps the editor block menu off the sidebar toolbar at the minimum margin', async({}, testInfo) => {
+  const content = process.env.ANNOTAMD_QA_DOCUMENT ? readFileSync(process.env.ANNOTAMD_QA_DOCUMENT, 'utf8') : markdown
+  const userDataDir = testInfo.outputPath('legacy-profile')
+  mkdirSync(userDataDir, { recursive: true })
+  writeFileSync(join(userDataDir, 'preferences.json'), JSON.stringify({ editorSidePadding: 0, fontSize: 17 }))
+  const { app, page } = await launchWithMarkdown(content, { userDataDir, suppressErrorDialog: true })
+  try {
+    const toolbar = page.locator('.side-bar .left-column')
+    if (!await toolbar.isVisible()) await clickMenuById(app, 'sideBarMenuItem')
+    const activeToggle = toolbar.locator('[aria-pressed="true"]')
+    if (await activeToggle.count()) await activeToggle.click()
+    await expect(page.locator('.side-bar')).toHaveCSS('width', '48px')
+    const editor = page.locator('.editor-component')
+    await expectMargins(page, wysiwyg, 8)
+    await expect(editor.locator('.mu-container')).toHaveCSS('font-size', '17px')
+
+    const heading = editor.locator('h1.mu-atx-heading').first()
+    const rail = (await toolbar.boundingBox())!
+    const block = (await heading.boundingBox())!
+    const editorBox = (await editor.boundingBox())!
+    const railX = rail.x + rail.width / 2
+    const blockY = block.y + block.height - 2
+    expect(railX + 100).toBeGreaterThan(block.x)
+    // The pointer is over the rail, aligned with the first heading. Wait for
+    // the throttled hover handler and its opacity transition before asserting absence.
+    await page.mouse.move(railX, blockY)
+    const wrapper = page.locator('.mu-front-button-wrapper')
+    await page.waitForTimeout(550)
+    await expect(wrapper).toHaveCSS('opacity', '0')
+
+    await page.mouse.move((editorBox.x + block.x) / 2, blockY)
+    await expect(wrapper).toHaveCSS('opacity', '1')
+    await wrapper.locator('button.heading').click()
+    await expect(page.locator('.mu-front-menu').locator('..')).toHaveCSS('opacity', '1')
+    await page.keyboard.press('Escape')
+
+    await heading.hover()
+    await expect(wrapper).toHaveCSS('opacity', '1')
+    await page.mouse.move(railX, blockY)
+    await expect(wrapper).toHaveCSS('opacity', '0')
     await expectNoRendererErrors(app)
   } finally { await app.close() }
 })

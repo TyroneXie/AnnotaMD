@@ -308,10 +308,7 @@ export class ParagraphFrontButton {
             const { x, y } = event;
             this._lastPointer = { x, y };
             const directElements = document.elementsFromPoint(x, y);
-            if (
-                this._kindOverride === 'image'
-                && directElements.some(element => this._floatBox.contains(element))
-            ) {
+            if (this._floatBox.contains(directElements[0] ?? null)) {
                 return;
             }
 
@@ -334,6 +331,13 @@ export class ParagraphFrontButton {
             if (isImageFloatingControlHit(directElements)) {
                 if (this._kindOverride !== 'image')
                     this.hide();
+                return;
+            }
+
+            // Looking to the right helps inside the editor gutter, but must not
+            // pick up an editor block when the pointer is over the sidebar.
+            if (!directElements.includes(this.muya.domNode)) {
+                this.hide();
                 return;
             }
 

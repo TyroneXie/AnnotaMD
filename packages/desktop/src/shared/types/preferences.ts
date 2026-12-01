@@ -8,6 +8,8 @@
 
 import type { AnnotaMDAgentProfile } from './agentProfiles'
 
+export const EDITOR_SIDE_PADDING_MIN = 8
+
 export interface IUserPreferences {
   autoSave?: boolean
   autoSaveDelay?: number
@@ -31,6 +33,7 @@ export interface IUserPreferences {
   editorFontFamily?: string
   fontSize?: number
   lineHeight?: number
+  editorSidePadding?: number
   codeFontSize?: number
   codeFontFamily?: string
   hideQuickInsertHint?: boolean

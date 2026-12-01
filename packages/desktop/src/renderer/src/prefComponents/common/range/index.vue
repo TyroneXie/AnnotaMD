@@ -119,9 +119,8 @@ const handleInput = (event: Event) => {
   const value = Number(input.value)
   if (Number.isFinite(value)) {
     updateValue(value)
-  } else {
-    input.value = String(selectValue.value)
   }
+  input.value = String(selectValue.value)
 }
 </script>
 
