@@ -7,6 +7,7 @@ import type {
   AiChangeSetResolveRequest,
   AiContextIssue,
   AiConversation,
+  AiConversationContents,
   AiConversationCreateRequest,
   AiMessage,
   AiReadiness,
@@ -23,6 +24,8 @@ const sortConversations = (items: AiConversation[]): AiConversation[] => (
 export const useAgentConversationsStore = defineStore('agentConversations', {
   state: () => ({
     items: [] as AiConversation[],
+    documentUri: undefined as string | null | undefined,
+    documentView: 0,
     activeId: '',
     messages: [] as AiMessage[],
     changeSets: [] as AiChangeSet[],
@@ -66,18 +69,23 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
       this.contextIssue = undefined
     },
 
+    showConversation(id: string, contents: AiConversationContents): void {
+      this.activeId = id
+      this.messages = contents.messages
+      this.changeSets = contents.changeSets
+      this.pendingApprovals = contents.pendingApprovals ?? []
+      this.activeTurnId = contents.activeTurnId ?? ''
+      this.running = Boolean(this.activeTurnId || this.activeConversation?.status === 'running')
+      this.clearError()
+    },
+
     applySnapshot(snapshot: AiWorkspaceSnapshot): void {
       this.compactingConversations = new Set(snapshot.compactingConversationIds)
       this.readiness = snapshot.readiness
       useAiSettingsStore().applyAgentReadiness(snapshot.readiness, snapshot.configs)
       this.items = sortConversations(snapshot.conversations)
-      this.activeId = snapshot.activeConversationId ?? ''
-      this.messages = snapshot.messages
-      this.changeSets = snapshot.changeSets
-      this.pendingApprovals = []
+      this.showConversation(snapshot.activeConversationId ?? '', snapshot)
       this.running = snapshot.running
-      this.activeTurnId = snapshot.activeTurnId ?? ''
-      this.clearError()
     },
 
     subscribeToEvents(): void {
@@ -111,21 +119,13 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
           this.compactingConversations.delete(event.conversationId)
           this.items = this.items.filter(conversation => conversation.id !== event.conversationId)
           if (this.activeId === event.conversationId) {
-            this.activeId = ''
-            this.messages = []
-            this.changeSets = []
-            this.pendingApprovals = []
-            this.running = false
-            this.activeTurnId = ''
+            this.showConversation('', { messages: [], changeSets: [] })
           }
           return
         case 'conversation-selected':
-          this.clearError()
-          this.activeId = event.conversationId
-          this.messages = event.messages
-          this.changeSets = event.changeSets
-          this.pendingApprovals = []
-          this.running = this.activeConversation?.status === 'running'
+          if (event.documentUri !== undefined && this.documentUri !== undefined &&
+            event.documentUri !== this.documentUri) return
+          this.showConversation(event.conversationId, event)
           return
         case 'turn-started':
           if (event.conversationId !== this.activeId) return
@@ -210,57 +210,73 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
       }
     },
 
+    async openDocument(documentUri: string | null): Promise<void> {
+      if (documentUri === this.documentUri) return
+      this.documentUri = documentUri
+      this.documentView += 1
+      this.initialized = false
+      this.loading = false
+      this.showConversation('', { messages: [], changeSets: [] })
+      await this.initialize()
+    },
+
     async initialize(force = false): Promise<void> {
       if (this.loading || (this.initialized && !force)) return
+      const view = this.documentView
+      const selectedId = this.activeId
       this.subscribeToEvents()
       this.loading = true
       this.clearError()
       try {
-        this.applySnapshot(await window.electron.ipcRenderer.invoke('annotamd::ai::snapshot'))
+        const snapshot = await window.electron.ipcRenderer.invoke(
+          'annotamd::ai::snapshot',
+          this.documentUri === undefined ? undefined : {
+            documentUri: this.documentUri,
+            ...(this.initialized ? { conversationId: selectedId } : {})
+          }
+        )
+        if (view !== this.documentView) return
+        if (selectedId === this.activeId) this.applySnapshot(snapshot)
         this.initialized = true
       } catch (error) {
+        if (view !== this.documentView) return
         this.error = error instanceof Error ? error.message : String(error)
         this.readiness = { status: 'error', message: this.error }
       } finally {
-        this.loading = false
+        if (view === this.documentView) this.loading = false
       }
     },
 
     async create(request: AiConversationCreateRequest): Promise<AiConversation> {
+      const view = this.documentView
       this.clearError()
       const conversation = await window.electron.ipcRenderer.invoke(
         'annotamd::ai::conversations:create',
-        request
+        { ...request, ...(this.documentUri ? { documentUri: this.documentUri } : {}) }
       )
       this.upsertConversation(conversation)
-      this.activeId = conversation.id
-      this.messages = []
-      this.changeSets = []
-      this.pendingApprovals = []
-      this.running = false
-      this.activeTurnId = ''
+      if (view === this.documentView && this.activeId !== conversation.id) {
+        this.showConversation(conversation.id, { messages: [], changeSets: [] })
+      }
       return conversation
     },
 
     async select(id: string, force = false): Promise<void> {
       if (!force && id === this.activeId) return
+      const view = this.documentView
       this.loading = true
       this.clearError()
       try {
         const contents = await window.electron.ipcRenderer.invoke(
           'annotamd::ai::conversations:select',
-          id
+          id,
+          ...(this.documentUri === undefined ? [] : [this.documentUri] as const)
         )
-        this.activeId = id
-        this.messages = contents.messages
-        this.changeSets = contents.changeSets
-        this.pendingApprovals = []
-        this.running = this.activeConversation?.status === 'running'
-        this.activeTurnId = ''
+        if (view === this.documentView) this.showConversation(id, contents)
       } catch (error) {
-        this.error = error instanceof Error ? error.message : String(error)
+        if (view === this.documentView) this.error = error instanceof Error ? error.message : String(error)
       } finally {
-        this.loading = false
+        if (view === this.documentView) this.loading = false
       }
     },
 
@@ -270,12 +286,7 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
         if (!await window.electron.ipcRenderer.invoke('annotamd::ai::conversations:delete', id)) return
         this.items = this.items.filter(conversation => conversation.id !== id)
         if (this.activeId !== id) return
-        this.activeId = ''
-        this.messages = []
-        this.changeSets = []
-        this.pendingApprovals = []
-        this.running = false
-        this.activeTurnId = ''
+        this.showConversation('', { messages: [], changeSets: [] })
       } catch (error) {
         this.error = error instanceof Error ? error.message : String(error)
       }
@@ -299,14 +310,17 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
     },
 
     async send(request: AiSendRequest): Promise<void> {
+      const view = this.documentView
       this.clearError()
       try {
         const result = await window.electron.ipcRenderer.invoke('annotamd::ai::send', request)
-        this.activeId = result.conversationId
-        this.activeTurnId = result.turnId
-        this.running = true
+        if (view === this.documentView && this.documentUri === undefined) {
+          this.activeId = result.conversationId
+          this.activeTurnId = result.turnId
+          this.running = true
+        }
       } catch (error) {
-        this.error = error instanceof Error ? error.message : String(error)
+        if (view === this.documentView) this.error = error instanceof Error ? error.message : String(error)
         throw error
       }
     },
@@ -342,14 +356,17 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
     },
 
     async retry(request: AiRetryRequest): Promise<void> {
+      const view = this.documentView
       this.clearError()
       try {
         const result = await window.electron.ipcRenderer.invoke('annotamd::ai::retry', request)
-        this.activeId = result.conversationId
-        this.activeTurnId = result.turnId
-        this.running = true
+        if (view === this.documentView && this.documentUri === undefined) {
+          this.activeId = result.conversationId
+          this.activeTurnId = result.turnId
+          this.running = true
+        }
       } catch (error) {
-        this.error = error instanceof Error ? error.message : String(error)
+        if (view === this.documentView) this.error = error instanceof Error ? error.message : String(error)
         throw error
       }
     },
@@ -362,6 +379,7 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
           'annotamd::ai::change-sets:resolve',
           request
         )
+        if (this.activeId !== result.changeSet.conversationId) return
         const index = this.changeSets.findIndex(changeSet => changeSet.id === result.changeSet.id)
         if (index === -1) this.changeSets.push(result.changeSet)
         else this.changeSets.splice(index, 1, result.changeSet)
@@ -370,7 +388,7 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
           ? error.message
           : String(error)
       } finally {
-        this.changeSetResolvingId = ''
+        if (this.changeSetResolvingId === request.changeSetId) this.changeSetResolvingId = ''
       }
     }
   }

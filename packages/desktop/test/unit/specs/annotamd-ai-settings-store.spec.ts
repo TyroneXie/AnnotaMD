@@ -31,7 +31,7 @@ const cliConfig = (overrides: Partial<AiConfigSummary> = {}): AiConfigSummary =>
 const installIpc = (invoke: ReturnType<typeof vi.fn>): void => {
   Object.defineProperty(window, 'electron', {
     configurable: true,
-    value: { ipcRenderer: { invoke } }
+    value: { ipcRenderer: { invoke, on: vi.fn(() => () => {}) } }
   })
 }
 
@@ -357,5 +357,32 @@ describe('AnnotaMD AI renderer settings', () => {
       'conversation-1'
     )
     expect(conversations.changeSets).toHaveLength(1)
+  })
+
+  it('ignores a previous document snapshot that returns after switching tabs', async() => {
+    let finishFirst!: (value: unknown) => void
+    const snapshot = {
+      readiness: { status: 'missing' }, configs: [], conversations: [],
+      messages: [], changeSets: [], running: false
+    }
+    const invoke = vi.fn()
+      .mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve }))
+      .mockResolvedValue(snapshot)
+    installIpc(invoke)
+    const store = useAgentConversationsStore()
+    const first = 'file:///docs/first.md'
+    const second = 'file:///docs/second.md'
+    const loadingFirst = store.openDocument(first)
+    await store.openDocument(second)
+    finishFirst({ ...snapshot, activeConversationId: 'first-conversation' })
+    await loadingFirst
+    store.applyEvent({
+      type: 'conversation-selected', conversationId: 'first-conversation',
+      documentUri: first, messages: [], changeSets: []
+    })
+
+    expect(store.documentUri).toBe(second)
+    expect(store.activeId).toBe('')
+    expect(store.loading).toBe(false)
   })
 })

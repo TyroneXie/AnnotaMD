@@ -55,7 +55,13 @@ jobs:
 
       - name: Install Linux Build Dependencies
         if: matrix.platform == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y clang icnsutils graphicsmagick xz-utils libx11-dev libxkbfile-dev gnome-keyring libsecret-1-dev libfontconfig-dev rpm
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang icnsutils graphicsmagick xz-utils libx11-dev libxkbfile-dev \
+            gnome-keyring libsecret-1-dev libfontconfig-dev rpm \
+            xvfb libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 \
+            libdrm2 libgtk-3-0 libgbm1 libasound2t64
 
       - name: Configure Linux Clang
         if: matrix.platform == 'linux'
@@ -102,6 +108,13 @@ jobs:
         run: pnpm run build:linux
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Release preflight dispatches this workflow without a pull request.
+      - name: Verify editor layout
+        if: matrix.platform == 'linux'
+        env:
+          ANNOTAMD_TEST_BACKGROUND: '1'
+        run: xvfb-run --auto-servernum --server-args='-screen 0 1920x1080x24' npm --prefix packages/desktop run test:e2e:editor-layout
 
       - name: build-mac
         if: matrix.platform == 'macos'

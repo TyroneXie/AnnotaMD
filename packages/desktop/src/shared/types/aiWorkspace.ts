@@ -199,6 +199,7 @@ export interface AiConversation {
   permissionMode: AiPermissionMode
   templateIds: string[]
   workspacePath?: string
+  documentUri?: string
   nativeSessionId?: string
   nativeSessionFile?: string
   status: AiConversationStatus
@@ -214,6 +215,7 @@ export interface AiConversationCreateRequest {
   effort?: AiEffortSelection
   permissionMode?: AiPermissionMode
   templateIds?: string[]
+  documentUri?: string
 }
 
 export interface AiConversationRenameRequest {
@@ -350,17 +352,22 @@ export type AiAttachment = AiTextAttachment | AiImageAttachment
 export interface AiConversationContents {
   messages: AiMessage[]
   changeSets: AiChangeSet[]
+  activeTurnId?: string
+  pendingApprovals?: AiApprovalRequest[]
 }
 
-export interface AiWorkspaceSnapshot {
+export interface AiWorkspaceSnapshotRequest {
+  documentUri: string | null
+  /** Omit to restore the saved chat. An empty ID keeps the current blank chat. */
+  conversationId?: string
+}
+
+export interface AiWorkspaceSnapshot extends AiConversationContents {
   readiness: AiReadiness
   configs: AiConfigSummary[]
   conversations: AiConversation[]
   activeConversationId?: string
-  messages: AiMessage[]
-  changeSets: AiChangeSet[]
   running: boolean
-  activeTurnId?: string
   compactingConversationIds?: string[]
 }
 
@@ -429,6 +436,7 @@ export type AiWorkspaceEvent =
   | {
     type: 'conversation-selected'
     conversationId: string
+    documentUri?: string | null
     messages: AiMessage[]
     changeSets: AiChangeSet[]
   }

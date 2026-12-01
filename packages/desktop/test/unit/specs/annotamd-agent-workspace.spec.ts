@@ -130,7 +130,7 @@ describe('AI workspace panel', () => {
     expect(app).not.toMatch(
       /\.annotamd-shared-scroll-source::-webkit-scrollbar\)\s*\{[^}]*display:\s*none;/s
     )
-    expect(app).toMatch(/\.annotamd-editor-width-stable\)\s*\{[^}]*scrollbar-gutter:\s*stable;/s)
+    expect(app).toMatch(/\.annotamd-editor-width-stable\)\s*\{[^}]*scrollbar-gutter:\s*stable both-edges;/s)
     expect(editor).toContain("container.classList.add('annotamd-editor-width-stable')")
     expect(panel).toMatch(/\.annotamd-agent-workspace\s*\{[^}]*box-sizing:\s*border-box;/s)
     expect(commentPane).toMatch(/\.annotamd-comment-pane\s*\{[^}]*box-sizing:\s*border-box;/s)

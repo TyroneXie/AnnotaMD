@@ -146,8 +146,8 @@ body.annotamd-image-viewer-open .annotamd-sticky-table-header {
 }
 
 .editor-component .mu-container {
-  width: min(100%, var(--annotamd-editor-area-width, 980px));
-  max-width: min(100%, 940px);
+  width: var(--annotamd-editor-area-width, 100%);
+  max-width: 100%;
   margin: 0 auto;
   box-sizing: border-box;
   padding: 28px var(--annotamd-editor-side-padding, 56px) 100vh;

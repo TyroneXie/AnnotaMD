@@ -10,14 +10,11 @@ describe('sourceCode width', () => {
   it('uses the same editor-area width as WYSIWYG mode', () => {
     const sourceCode = readFileSync(resolve(componentDir, 'sourceCode.vue'), 'utf8')
     const wysiwyg = readFileSync(resolve(componentDir, 'editor.vue'), 'utf8')
-    const sharedWidth = 'width: min(100%, var(--annotamd-editor-area-width, 980px));'
-
-    const sharedCap = 'max-width: min(100%, 940px);'
+    const sharedWidth = 'width: var(--annotamd-editor-area-width, 100%);\n  max-width: 100%;'
 
     expect(sourceCode).toContain(sharedWidth)
     expect(wysiwyg).toContain(sharedWidth)
-    expect(sourceCode).toContain(sharedCap)
-    expect(wysiwyg).toContain(sharedCap)
+    expect(sourceCode).toContain('class="source-code annotamd-editor-width-stable"')
     expect(sourceCode).not.toContain('max-width: var(--editorAreaWidth)')
   })
 })

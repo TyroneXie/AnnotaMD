@@ -239,7 +239,7 @@ describe('AnnotaMD preference styling', () => {
     const theme = readRepoFile('packages/desktop/src/renderer/src/util/theme.ts')
 
     expect(editor).toMatch(
-      /\.editor-component \.mu-container\s*\{[^}]*width:\s*min\(100%, var\(--annotamd-editor-area-width, 980px\)\);/s
+      /\.editor-component \.mu-container\s*\{[^}]*width:\s*var\(--annotamd-editor-area-width, 100%\);/s
     )
     expect(theme).toContain('--annotamd-editor-area-width: 100%;')
   // eslint-disable-next-line no-template-curly-in-string

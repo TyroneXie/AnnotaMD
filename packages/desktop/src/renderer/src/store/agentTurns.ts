@@ -161,9 +161,16 @@ export const useAgentTurnsStore = defineStore('agentTurns', {
 
     async revealDocumentChange(result: AnnotaMDAgentTurnResult): Promise<void> {
       if (!shouldRevealCommentAgentConversation(result)) return
+      const editor = useEditorStore()
+      const filePath = result.changeSet?.filePath
+      if (!filePath || editor.currentFile?.pathname !== filePath) return
       const conversations = useAgentConversationsStore()
+      await conversations.openDocument(documentUri(filePath))
+      if (editor.currentFile?.pathname !== filePath) return
       await conversations.select(result.conversationId, true)
-      useLayoutStore().SET_LAYOUT({ rightColumn: 'agent', showSideBar: true })
+      if (editor.currentFile?.pathname === filePath) {
+        useLayoutStore().SET_LAYOUT({ rightColumn: 'agent', showSideBar: true })
+      }
     },
 
     async send(

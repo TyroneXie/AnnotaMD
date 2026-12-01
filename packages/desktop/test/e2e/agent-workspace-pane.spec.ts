@@ -769,15 +769,21 @@ test('provides unified AI conversations and keeps Agent available without a docu
       }
       ;(global as unknown as { __annotamd_ai_e2e__?: typeof state }).__annotamd_ai_e2e__ = state
 
-      ipcMain.handle('annotamd::ai::snapshot', () => ({
-        readiness: { status: 'ready', configId: cliConfig.id, modelId: cliConfig.defaultModelId },
-        configs: [cliConfig],
-        conversations: state.conversations,
-        activeConversationId: state.activeId,
-        messages: state.messages,
-        changeSets: [],
-        running: false
-      }))
+      ipcMain.handle('annotamd::ai::snapshot', (_event, request?: {
+        documentUri: string | null
+        conversationId?: string
+      }) => {
+        const activeId = request?.conversationId ?? (request?.documentUri === null ? '' : state.activeId)
+        return {
+          readiness: { status: 'ready', configId: cliConfig.id, modelId: cliConfig.defaultModelId },
+          configs: [cliConfig],
+          conversations: state.conversations,
+          activeConversationId: activeId || undefined,
+          messages: activeId ? state.messages : [],
+          changeSets: [],
+          running: false
+        }
+      })
       ipcMain.handle('annotamd::ai::configs:list', () => [cliConfig])
       ipcMain.handle('annotamd::ai::configs:models', () => [
         { id: 'mock-agent-model', name: 'Mock Agent Model', provider: 'codex' }
@@ -939,20 +945,23 @@ test('provides unified AI conversations and keeps Agent available without a docu
     await expect(agentPane).toBeVisible()
     await expect(agentToggle).toHaveClass(/\bactive\b/)
     await expect(commentToggle).not.toHaveClass(/is-active/)
-    await expect(page.locator('.side-bar')).toHaveCSS('width', '428px')
-    await expect(agentPane).toHaveCSS('width', '380px')
+    await expect(page.locator('.side-bar')).toHaveCSS('width', '320px')
+    await expect.poll(() => agentPane.evaluate(element => (
+      element.getBoundingClientRect().width - element.parentElement!.clientWidth
+    ))).toBeCloseTo(0)
     await expect(agentPane).toHaveCSS('box-sizing', 'border-box')
     await agentPane.getByTestId('ai-history-toggle').click()
     const activeHistoryDot = page.locator(
       '.annotamd-agent-history-row.is-active .annotamd-agent-history-select > i'
     )
-    await expect(activeHistoryDot).toHaveCSS('background-color', 'rgb(32, 161, 98)')
+    await expect(activeHistoryDot).toBeVisible()
     await agentPane.getByTestId('ai-history-toggle').click()
     await expect(page.locator('.annotamd-agent-history')).not.toBeVisible()
-    const agentEditorClientWidth = await page.locator('.editor-component')
-      .evaluate(element => element.clientWidth)
+    const editorScrollbarSpace = () => page.locator('.editor-component')
+      .evaluate(element => Math.round(element.getBoundingClientRect().width - element.clientWidth))
+    const agentScrollbarSpace = await editorScrollbarSpace()
     await expect(page.locator('.annotamd-editor-scroll-container'))
-      .toHaveCSS('scrollbar-gutter', 'stable')
+      .toHaveCSS('scrollbar-gutter', /\bstable\b/)
     await expect(commentPane).toHaveCount(0)
     await expect(agentPane.getByTestId('ai-composer')).toBeEnabled()
     await expect(agentPane.getByTestId('ai-new-session')).toBeEnabled()
@@ -1136,8 +1145,7 @@ test('provides unified AI conversations and keeps Agent available without a docu
     await expect(page.getByRole('tooltip')).toContainText(commentCloseLabel ?? '')
     await expect(commentPane).toHaveCSS('box-sizing', 'border-box')
     await expect(agentPane).toHaveCount(0)
-    await expect.poll(() => page.locator('.editor-component').evaluate(element => element.clientWidth))
-      .toBeGreaterThan(agentEditorClientWidth)
+    await expect.poll(editorScrollbarSpace).toBe(agentScrollbarSpace)
     await expect.poll(async() => {
       const [tabsBottom, commentHeaderBottom] = await Promise.all([
         page.locator('.editor-tabs').evaluate(element => element.getBoundingClientRect().bottom),
@@ -1171,12 +1179,16 @@ test('provides unified AI conversations and keeps Agent available without a docu
     await expect(page.locator('.recent-files-projects')).toBeVisible()
     await expect(agentPane).toBeVisible()
     await expect(agentPane.getByTestId('ai-open-comments')).toHaveCount(0)
+    await expect(agentPane.locator('.annotamd-agent-message')).toHaveCount(0)
 
     await agentPane.getByTestId('ai-close').click()
     await expect(agentPane).toHaveCount(0)
     await expect(agentToggle).not.toHaveClass(/\bactive\b/)
     await agentToggle.click()
     await expect(agentPane).toBeVisible()
+    await expect(agentPane.locator('.annotamd-agent-message')).toHaveCount(0)
+    await agentPane.getByTestId('ai-history-toggle').click()
+    await page.locator('.annotamd-agent-history-select').filter({ hasText: 'New conversation' }).click()
     await expect(agentPane.locator('.annotamd-agent-message')).toHaveCount(2)
 
     await expect(agentPane.getByTestId('ai-delete-current')).toBeEnabled()

@@ -59,16 +59,7 @@ const turnKey = (route: AgentDocumentTurnRoute): string => (
   `${route.sessionId}\u0000${route.turnId}`
 )
 
-export const createAgentDocumentUri = (documentId: string, filePath?: string): string => {
-  if (!filePath) return `annotamd://document/${encodeURIComponent(documentId)}`
-  const normalizedPath = filePath.replace(/\\/g, '/')
-  const encodedPath = encodeURI(normalizedPath)
-    .replace(/#/g, '%23')
-    .replace(/\?/g, '%3F')
-  return normalizedPath.startsWith('/')
-    ? `file://${encodedPath}`
-    : `file:///${encodedPath}`
-}
+export { createAgentDocumentUri } from '@shared/types/agentDocumentTransactions'
 
 const splitMarkdownLines = (markdown: string): string[] => {
   const lines: string[] = []

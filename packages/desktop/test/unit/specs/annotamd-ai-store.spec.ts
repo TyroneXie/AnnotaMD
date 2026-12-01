@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AiStore } from 'main_renderer/ai/AiStore'
 import type { AiSecretStore } from 'main_renderer/ai/AiSecretStore'
@@ -126,6 +127,42 @@ describe('AnnotaMD AI SQLite store', () => {
       status: 'failed'
     }])
     recoveredStore.close()
+  })
+
+  it('recovers legacy chats only when the saved changes identify one document', () => {
+    const databasePath = temporaryDatabase()
+    const secrets = new MemorySecrets()
+    const store = new AiStore({ databasePath, secrets })
+    const first = 'file:///docs/first.md'
+    const second = 'file:///docs/second.md'
+    const verified = store.createConversation({ title: 'Verified', mode: 'agent' })
+    const mixed = store.createConversation({ title: 'Mixed', mode: 'agent' })
+    const unbound = store.createConversation({ title: 'Unknown', mode: 'agent', workspacePath: '/docs' })
+    for (const [id, conversationId, documentUri] of [
+      ['a', verified.id, first], ['b', mixed.id, first], ['c', mixed.id, second]
+    ] as const) {
+      store.saveChangeSet({
+        id, conversationId, documentUri, turnId: id, documentId: id,
+        originalContent: 'old', appliedContent: 'new', status: 'kept',
+        additions: 1, deletions: 1, createdAt: 1
+      })
+    }
+    store.close()
+    const db = new DatabaseSync(databasePath)
+    db.exec(`
+      DROP INDEX ai_conversations_document_updated;
+      ALTER TABLE ai_conversations DROP COLUMN document_uri;
+    `)
+    db.close()
+
+    const reopened = new AiStore({ databasePath, secrets })
+    try {
+      expect(reopened.getActiveConversationId(first)).toBe(verified.id)
+      expect(reopened.getActiveConversationId(second)).toBeUndefined()
+      expect(reopened.listConversations()).toEqual(expect.arrayContaining([mixed, unbound]))
+    } finally {
+      reopened.close()
+    }
   })
 
   it('rejects renderer-controlled relative CLI commands', async() => {

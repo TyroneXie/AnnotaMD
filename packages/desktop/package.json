@@ -50,6 +50,7 @@
     "test": "vitest run",
     "test:unit": "vitest run test/unit",
     "test:e2e": "playwright test test/e2e",
+    "test:e2e:editor-layout": "playwright test --config test/e2e/playwright.config.ts --workers=1 test/e2e/editor-margins.spec.ts test/e2e/source-toc-scroll.spec.ts",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p tsconfig.tests.json",
     "typecheck:tests": "vue-tsc --noEmit -p tsconfig.tests.json",
     "typecheck:annotamd": "vue-tsc --noEmit -p tsconfig.annotamd.json",

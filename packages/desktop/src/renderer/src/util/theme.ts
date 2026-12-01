@@ -198,7 +198,7 @@ export const addThemeStyle = (theme: string): void => {
 }
 
 export const setEditorSidePadding = (value: number): void => {
-  const padding = Number.isFinite(value) ? Math.min(240, Math.max(24, value)) : 56
+  const padding = Number.isFinite(value) ? Math.min(240, Math.max(0, value)) : 56
   let styleEle = document.querySelector('#editor-width') as HTMLStyleElement | null
   if (!styleEle) {
     styleEle = document.createElement('style')

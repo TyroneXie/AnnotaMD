@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { expectNoRendererErrors, launchElectron, waitForEditor } from './helpers'
+import { expectNoRendererErrors, launchElectron, sendIpcToRenderer, waitForEditor } from './helpers'
 
 interface ModelMessage {
   role: string
@@ -17,6 +17,7 @@ test('compacts a real Pi turn, applies its edit once, and resumes after Electron
   const root = mkdtempSync(join(tmpdir(), 'annotamd-compaction-'))
   const userDataDir = join(root, 'profile')
   const documentPath = join(root, 'long-document.md')
+  const secondPath = join(root, 'new-document.md')
   const oldLine = 'QA original sentence.'
   const newLine = 'QA edited sentence.'
   const selectionLine = 'QA selection overflow phrase.'
@@ -106,6 +107,7 @@ test('compacts a real Pi turn, applies its edit once, and resumes after Electron
     const original = readFileSync(process.env.ANNOTAMD_QA_DOCUMENT ||
       resolve('../../docs/development/pi-agent-workspace-integration.md'), 'utf8')
     writeFileSync(documentPath, original + '\n\n' + oldLine + '\n\n' + selectionLine + '\n')
+    writeFileSync(secondPath, '# Second document\n')
     mkdirSync(join(userDataDir, 'pi-agent'), { recursive: true })
     writeFileSync(join(userDataDir, 'pi-agent', 'settings.json'), JSON.stringify({
       compaction: { keepRecentTokens: 200, reserveTokens: 16384 }
@@ -145,9 +147,21 @@ test('compacts a real Pi turn, applies its edit once, and resumes after Electron
 
     const page = await open()
     const pane = page.locator('.annotamd-agent-workspace')
+    const tab = (name: string) => page.locator('.tabs-container > li').filter({ hasText: name })
+    const firstTab = tab('long-document.md')
+    const secondTab = tab('new-document.md')
     await send(page, remembered + '\n' + 'Historical detail for compression. '.repeat(110))
     await expect(pane).toContainText('Project code recorded.')
     await send(page, editPrompt)
+    await expect(pane.getByTestId('ai-approval-allow-once')).toBeVisible()
+    await page.evaluate(path => window.electron.ipcRenderer.send('annotamd::open-file', path, {}), secondPath)
+    await expect(secondTab).toHaveClass(/\bactive\b/)
+    await expect(pane.locator('.annotamd-agent-message')).toHaveCount(0)
+    await expect(pane.getByTestId('ai-delete-current')).toBeDisabled()
+    await pane.getByTestId('ai-composer').fill('Second document draft')
+    await firstTab.click()
+    await expect(pane.getByTestId('ai-composer')).toHaveValue('')
+    await expect(pane).toContainText('Project code recorded.')
     await pane.getByTestId('ai-approval-allow-once').click()
     await expect(pane.getByTestId('ai-compacting')).toBeVisible()
     allowSummary()
@@ -172,6 +186,13 @@ test('compacts a real Pi turn, applies its edit once, and resumes after Electron
       expect.objectContaining({ summary: expect.stringContaining(summarized) })
     ])
     expect(entries.filter(entry => entry.type === 'message' && entry.message.role === 'toolResult')).toHaveLength(1)
+    await secondTab.click()
+    await expect(pane.getByTestId('ai-composer')).toHaveValue('Second document draft')
+    await pane.getByTestId('ai-new-session').click()
+    await expect(pane.getByTestId('ai-delete-current')).toBeEnabled()
+    await secondTab.locator('.close-icon').click()
+    await expect(firstTab).toHaveClass(/\bactive\b/)
+    await expect(pane).toContainText('Project code recorded.')
     await app!.close()
     app = undefined
 
@@ -235,6 +256,33 @@ test('compacts a real Pi turn, applies its edit once, and resumes after Electron
       .map(line => JSON.parse(line))
       .filter(entry => entry.type === 'compaction')
       .map(entry => entry.summary)).toEqual([expect.stringContaining(thresholdSummary)])
+
+    await reopened.locator('.tabs-container > li.active .close-icon').click()
+    await expect(reopened.locator('.recent-files-projects')).toBeVisible()
+    await expect(reopenedPane.locator('.annotamd-agent-message')).toHaveCount(0)
+    await expect(reopenedPane.getByTestId('ai-delete-current')).toBeDisabled()
+    await send(reopened, 'Ask from the welcome screen')
+    await expect(reopenedPane.locator('.annotamd-agent-message.is-assistant'))
+      .toHaveText(/Project code recorded/)
+    expect(JSON.stringify(wirePrompts.at(-1))).not.toContain(thresholdHistory)
+
+    const savedDraftPath = join(root, 'saved-draft.md')
+    const draftPrompt = 'Discuss the unsaved document'
+    await sendIpcToRenderer(app!, 'annotamd::new-untitled-tab', true, '# Draft document\n')
+    await expect(reopened.locator('.editor-component')).toBeVisible()
+    await expect(reopenedPane.locator('.annotamd-agent-message')).toHaveCount(0)
+    await send(reopened, draftPrompt)
+    await expect(reopenedPane.locator('.annotamd-agent-message.is-assistant'))
+      .toHaveText(/Project code recorded/)
+    await app!.evaluate(({ dialog }, filePath) => {
+      dialog.showSaveDialog = async() => ({ canceled: false, filePath })
+    }, savedDraftPath)
+    await sendIpcToRenderer(app!, 'annotamd::editor-ask-file-save')
+    await expect(reopened.locator('.tabs-container > li.active')).toContainText('saved-draft.md')
+    await expect(reopenedPane).toContainText(draftPrompt)
+    await send(reopened, 'Continue after the first save')
+    await expect(reopenedPane.locator('.annotamd-agent-message.is-assistant')).toHaveCount(2)
+    expect(JSON.stringify(wirePrompts.at(-1))).toContain(draftPrompt)
     await expectNoRendererErrors(app!)
   } finally {
     allowSummary()

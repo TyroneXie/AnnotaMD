@@ -68,7 +68,7 @@
         <range
           :description="t('preferences.editor.textEditor.sidePadding')"
           :value="editorSidePadding"
-          :min="24"
+          :min="0"
           :max="240"
           :step="4"
           unit="px"

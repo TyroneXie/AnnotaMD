@@ -119,6 +119,33 @@ afterEach(() => {
 })
 
 describe('AnnotaMD AI workspace service', () => {
+  it('restores the last selected chat per document without selecting it in another window', async() => {
+    const { service, owner, events } = setup()
+    const otherEvents: AiWorkspaceEvent[] = []
+    const other = { ...owner, id: 6, send: (_channel: string, event: AiWorkspaceEvent) => otherEvents.push(event) }
+    const documentUri = 'file:///docs/first.md'
+    const otherUri = 'file:///docs/second.md'
+    await service.getSnapshot(other, { documentUri: otherUri })
+    const legacy = service.createConversation(owner, { title: 'Existing history', mode: 'agent' })
+    const first = service.createConversation(owner, { title: 'First', mode: 'agent', documentUri })
+    service.createConversation(owner, { title: 'Another', mode: 'agent', documentUri })
+    service.selectConversation(owner, first.id, documentUri)
+    const second = service.createConversation(other, { title: 'Second', mode: 'agent', documentUri: otherUri })
+
+    expect((await service.getSnapshot(owner, { documentUri })).activeConversationId).toBe(first.id)
+    expect((await service.getSnapshot(other, { documentUri: otherUri })).activeConversationId).toBe(second.id)
+    const welcome = await service.getSnapshot(owner, { documentUri: null })
+    expect(welcome.activeConversationId).toBeUndefined()
+    expect(welcome.conversations).toContainEqual(legacy)
+    expect((await service.getSnapshot(owner, { documentUri, conversationId: legacy.id })).activeConversationId)
+      .toBe(legacy.id)
+    expect(otherEvents.filter(event => event.type === 'conversation-selected').map(event => event.conversationId))
+      .toEqual([second.id])
+    expect(events.filter(event => event.type === 'conversation-selected').map(event => event.conversationId))
+      .not.toContain(second.id)
+    service.dispose()
+  })
+
   it('runs isolated selection requests and sends regular Pi turns through direct document scope', async() => {
     const { service, owner, cliHost, scopes } = setup({
       piReadiness: async() => ({

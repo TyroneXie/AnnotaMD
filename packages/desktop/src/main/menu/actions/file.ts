@@ -29,6 +29,7 @@ import { getPath, getRecommendTitleFromMarkdownString } from '../../utils'
 import pandoc from '../../utils/pandoc'
 import { t } from '../../i18n'
 import type { UnsavedFile } from '@shared/types/files'
+import { linkSavedAgentDocument } from '../../ai'
 
 type Win = BrowserWindow | null | undefined
 
@@ -214,6 +215,7 @@ const handleResponseForSave = async(
   return writeMarkdownFile(filePath, markdown, options as Parameters<typeof writeMarkdownFile>[2])
     .then(() => {
       if (!alreadyExistOnDisk) {
+        linkSavedAgentDocument(id, filePath)
         ipcMain.emit('window-add-file-path', win.id, filePath)
         ipcMain.emit('menu-add-recently-used', filePath)
 
@@ -380,6 +382,7 @@ ipcMain.on(
       writeMarkdownFile(filePath, markdown, options as Parameters<typeof writeMarkdownFile>[2])
         .then(() => {
           if (!alreadyExistOnDisk) {
+            linkSavedAgentDocument(id, filePath)
             ipcMain.emit('window-add-file-path', win.id, filePath)
             ipcMain.emit('menu-add-recently-used', filePath)
 

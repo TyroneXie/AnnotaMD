@@ -129,6 +129,7 @@ const testPacks = {
       'test/unit/specs/annotamd-blockquote-style.spec.ts',
       'test/unit/specs/appearance-preferences.spec.ts',
       'test/unit/specs/editor-theme-style.spec.ts',
+      'test/unit/specs/source-code-width.spec.ts',
       'test/unit/specs/app-updater.spec.ts',
       'test/unit/specs/app-updater-flow.spec.ts',
       'test/unit/specs/mac-archive-updater.spec.ts',

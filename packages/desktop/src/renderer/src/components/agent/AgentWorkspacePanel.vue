@@ -150,6 +150,8 @@ const agentWorkspaceStyle = computed<Record<string, string>>(() => ({
   '--annotamd-agent-font-size': `${agentFontSize.value}px`
 }))
 const draft = ref('')
+const documentUri = computed(() => props.documentContext?.documentUri ?? null)
+const documentDrafts = new Map<string | null, { text: string; attachments: AiAttachment[] }>()
 const composer = ref<InstanceType<typeof AgentComposer> | null>(null)
 defineExpose({ focusComposer: () => composer.value?.focusInput() })
 const attachments = ref<AiAttachment[]>([])
@@ -208,6 +210,7 @@ const selection = computed<AiWorkspaceSelection>(() => ({
 const reusableConversationId = computed(() => {
   const conversation = conversations.activeConversation
   if (!conversation) return undefined
+  if (conversation.documentUri && conversation.documentUri !== documentUri.value) return undefined
   if (conversations.messages.length === 0 && conversations.changeSets.length === 0) {
     return conversation.id
   }
@@ -238,7 +241,9 @@ const documentFields = (): Partial<AiSendRequest> => {
 
 const newConversation = async (): Promise<void> => {
   const quote = props.quote
+  const view = conversations.documentView
   await conversations.create({ ...selection.value, title: t('annotamd.agentWorkspace.newConversationTitle') })
+  if (view !== conversations.documentView) return
   draft.value = ''
   attachments.value = []
   if (quote) emit('clearSelection', quote)
@@ -248,10 +253,9 @@ const applySuggestedPrompt = (prompt: string): void => {
   draft.value = prompt
 }
 
-const selectConversation = async (id: string): Promise<void> => {
-  await conversations.select(id)
+const restoreConversationModel = (id: string): void => {
   const conversation = conversations.activeConversation
-  if (!conversation || conversation.mode !== 'agent') return
+  if (!conversation || conversation.id !== id || conversation.mode !== 'agent') return
   if (!settings.configsForMode('agent').some(config => config.id === conversation.configId)) return
   settings.selectConfig('agent', conversation.configId)
   const modelIds = settings.agentReadiness?.modelIds
@@ -259,6 +263,11 @@ const selectConversation = async (id: string): Promise<void> => {
     ? conversation.modelId
     : undefined)
   if (conversation.effort) settings.selectEffort('agent', conversation.effort)
+}
+
+const selectConversation = async (id: string): Promise<void> => {
+  await conversations.select(id)
+  restoreConversationModel(id)
 }
 
 const deleteConversation = async (id: string): Promise<void> => conversations.delete(id)
@@ -272,6 +281,7 @@ const send = async (): Promise<void> => {
   if (!text || !canSend.value) return
   const pendingAttachments = attachments.value
   const quote = props.quote
+  const origin = documentUri.value
   draft.value = ''
   attachments.value = []
   try {
@@ -286,8 +296,16 @@ const send = async (): Promise<void> => {
     })
     if (quote) emit('clearSelection', quote)
   } catch {
-    if (!draft.value) draft.value = text
-    if (!attachments.value.length) attachments.value = pendingAttachments
+    if (origin === documentUri.value) {
+      if (!draft.value) draft.value = text
+      if (!attachments.value.length) attachments.value = pendingAttachments
+    } else {
+      const previous = documentDrafts.get(origin)
+      documentDrafts.set(origin, {
+        text: previous?.text || text,
+        attachments: previous?.attachments.length ? previous.attachments : pendingAttachments
+      })
+    }
   }
 }
 
@@ -316,6 +334,22 @@ const refresh = async (): Promise<void> => {
     conversations.initialize(true)
   ])
 }
+
+watch([documentUri, () => props.documentContext?.documentId], async([uri, id], [previousUri, previousId]) => {
+  const firstSave = id === previousId && previousUri?.startsWith('annotamd://document/') && uri?.startsWith('file://')
+  if (!firstSave) {
+    if (previousUri !== undefined) {
+      documentDrafts.set(previousUri, { text: draft.value, attachments: attachments.value })
+    }
+    const restored = documentDrafts.get(uri)
+    draft.value = restored?.text ?? ''
+    attachments.value = restored?.attachments ?? []
+  }
+  await conversations.openDocument(uri)
+  if (uri && uri === documentUri.value && conversations.activeConversation?.documentUri === uri) {
+    restoreConversationModel(conversations.activeId)
+  }
+}, { immediate: true })
 
 watch(
   [

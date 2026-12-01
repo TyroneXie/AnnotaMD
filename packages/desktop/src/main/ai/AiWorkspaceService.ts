@@ -8,6 +8,7 @@ import {
 } from '@shared/types/aiWorkspace'
 import type {
   AiAttachment,
+  AiApprovalRequest,
   AiApprovalResolveRequest,
   AiConfigSaveRequest,
   AiConfigSummary,
@@ -19,6 +20,7 @@ import type {
   AiChangeSetStatus,
   AiConnectionTestResult,
   AiConversation,
+  AiConversationContents,
   AiConversationCreateRequest,
   AiMessage,
   AiModelInfo,
@@ -32,7 +34,8 @@ import type {
   AiToolCall,
   AiWorkspaceEvent,
   AiWorkspacePreferences,
-  AiWorkspaceSnapshot
+  AiWorkspaceSnapshot,
+  AiWorkspaceSnapshotRequest
 } from '@shared/types/aiWorkspace'
 import { aiApiProviderPreset } from '@shared/types/aiProviderPresets'
 import { matchesAiConversationIdentity } from '@shared/types/aiConversationIdentity'
@@ -102,6 +105,7 @@ interface ActiveRun {
   userMessageId: string
   controller?: AbortController
   compacting?: boolean
+  pendingApprovals: Map<string, AiApprovalRequest>
   conversationId: string
   turnId: string
   startedAt: number
@@ -181,6 +185,7 @@ export class AiWorkspaceService {
   private readonly owners = new Map<number, AiWorkspaceOwner>()
   private readonly active = new Map<string, ActiveRun>()
   private readonly pendingConversations = new Set<string>()
+  private readonly savedDocumentUris = new Map<string, { uri: string; workspacePath: string }>()
   private readonly selectionRuns = new Map<string, { ownerId: number; controller: AbortController }>()
 
   constructor(options: AiWorkspaceServiceOptions) {
@@ -208,11 +213,19 @@ export class AiWorkspaceService {
     this.documentTransactions = documentTransactions
   }
 
-  async getSnapshot(owner: AiWorkspaceOwner): Promise<AiWorkspaceSnapshot> {
+  async getSnapshot(
+    owner: AiWorkspaceOwner,
+    request?: AiWorkspaceSnapshotRequest
+  ): Promise<AiWorkspaceSnapshot> {
     this.track(owner)
-    const activeConversationId = this.store.getActiveConversationId()
     const readiness = await this.getReadiness()
     const configs = await this.visibleConfigs(readiness)
+    const selectedId = request
+      ? request.conversationId ?? (request.documentUri
+        ? this.store.getActiveConversationId(request.documentUri)
+        : undefined)
+      : this.store.getActiveConversationId()
+    const activeConversationId = selectedId && this.store.getConversation(selectedId) ? selectedId : undefined
     const compactingConversationIds = [...this.active.values()]
       .filter(run => run.compacting)
       .map(run => run.conversationId)
@@ -222,12 +235,10 @@ export class AiWorkspaceService {
       configs,
       conversations: this.store.listConversations(),
       ...(activeConversationId ? { activeConversationId } : {}),
-      messages: activeConversationId ? this.store.listMessages(activeConversationId) : [],
-      changeSets: activeConversationId ? this.store.listChangeSets(activeConversationId) : [],
-      running: activeConversationId ? this.active.has(activeConversationId) : false,
-      ...(activeConversationId && this.active.get(activeConversationId)
-        ? { activeTurnId: this.active.get(activeConversationId)!.turnId }
-        : {})
+      ...(activeConversationId
+        ? this.conversationContents(activeConversationId)
+        : { messages: [], changeSets: [] }),
+      running: activeConversationId ? this.active.has(activeConversationId) : false
     }
   }
 
@@ -322,15 +333,18 @@ export class AiWorkspaceService {
     request: AiConversationCreateRequest
   ): AiConversation {
     this.track(owner)
+    const saved = request.documentUri ? this.savedDocumentUris.get(request.documentUri) : undefined
     const conversation = this.store.createConversation({
       ...request,
+      ...(saved ? { documentUri: saved.uri, workspacePath: saved.workspacePath } : {}),
       title: request.title?.trim() || 'New conversation'
     })
-    this.store.setActiveConversationId(conversation.id)
+    this.rememberConversation(conversation)
     this.emit({ type: 'conversation-created', conversation })
-    this.emit({
+    owner.send('annotamd::ai::event', {
       type: 'conversation-selected',
       conversationId: conversation.id,
+      documentUri: conversation.documentUri ?? null,
       messages: [],
       changeSets: []
     })
@@ -340,6 +354,11 @@ export class AiWorkspaceService {
   listConversations(owner: AiWorkspaceOwner): AiConversation[] {
     this.track(owner)
     return this.store.listConversations()
+  }
+
+  linkSavedDocument(untitledUri: string, fileUri: string, workspacePath: string): void {
+    this.store.linkSavedDocument(untitledUri, fileUri, workspacePath)
+    this.savedDocumentUris.set(untitledUri, { uri: fileUri, workspacePath })
   }
 
   renameConversation(
@@ -358,18 +377,33 @@ export class AiWorkspaceService {
     return conversation
   }
 
-  selectConversation(owner: AiWorkspaceOwner, id: string): AiMessage[] {
+  selectConversation(
+    owner: AiWorkspaceOwner,
+    id: string,
+    documentUri?: string | null
+  ): AiConversationContents {
     this.track(owner)
-    if (!this.store.getConversation(id)) throw new Error(`AI conversation ${id} was not found.`)
-    this.store.setActiveConversationId(id)
-    const messages = this.store.listMessages(id)
-    this.emit({
-      type: 'conversation-selected',
-      conversationId: id,
-      messages,
-      changeSets: this.store.listChangeSets(id)
-    })
-    return messages
+    const conversation = this.store.getConversation(id)
+    if (!conversation) throw new Error(`AI conversation ${id} was not found.`)
+    this.rememberConversation(conversation, documentUri)
+    return this.conversationContents(id)
+  }
+
+  private rememberConversation(conversation: AiConversation, documentUri?: string | null): void {
+    this.store.setActiveConversationId(conversation.id)
+    if (conversation.documentUri && (documentUri === undefined || documentUri === conversation.documentUri)) {
+      this.store.setActiveConversationId(conversation.id, conversation.documentUri)
+    }
+  }
+
+  private conversationContents(id: string): AiConversationContents {
+    const run = this.active.get(id)
+    return {
+      messages: this.store.listMessages(id),
+      changeSets: this.store.listChangeSets(id),
+      ...(run ? { activeTurnId: run.turnId } : {}),
+      ...(run?.pendingApprovals.size ? { pendingApprovals: [...run.pendingApprovals.values()] } : {})
+    }
   }
 
   listChangeSets(owner: AiWorkspaceOwner, conversationId: string): AiChangeSet[] {
@@ -591,6 +625,11 @@ export class AiWorkspaceService {
     if (request.conversationId && !conversation) {
       throw new Error(`AI conversation ${request.conversationId} was not found.`)
     }
+    const saved = request.documentUri ? this.savedDocumentUris.get(request.documentUri) : undefined
+    const documentUri = request.selection.mode === 'agent' ? saved?.uri ?? request.documentUri : undefined
+    if (conversation?.documentUri && conversation.documentUri !== documentUri) {
+      conversation = undefined
+    }
     const identity = {
       mode: request.selection.mode,
       configId: config.id,
@@ -601,7 +640,7 @@ export class AiWorkspaceService {
       effort: request.selection.effort,
       permissionMode: request.selection.permissionMode ?? 'request',
       templateIds: request.selection.templateIds,
-      workspacePath: request.workspacePath
+      workspacePath: request.workspacePath || saved?.workspacePath
     }
     const conversationHasMessages = conversation
       ? this.store.listMessages(conversation.id).length > 0
@@ -618,12 +657,14 @@ export class AiWorkspaceService {
     if (!conversation) {
       conversation = this.store.createConversation({
         title: titleFor(text),
-        ...identity
+        ...identity,
+        documentUri
       })
       this.emit({ type: 'conversation-created', conversation })
-      this.emit({
+      if (!owner.isDestroyed?.()) owner.send('annotamd::ai::event', {
         type: 'conversation-selected',
         conversationId: conversation.id,
+        ...(request.selection.mode === 'agent' ? { documentUri: documentUri ?? null } : {}),
         messages: [],
         changeSets: []
       })
@@ -634,11 +675,12 @@ export class AiWorkspaceService {
           ? titleFor(text)
           : conversation.title,
         ...identity,
+        documentUri: conversation.documentUri ?? (conversationHasMessages ? undefined : documentUri),
         status: 'idle',
         updatedAt: this.now()
       })
     }
-    this.store.setActiveConversationId(conversation.id)
+    this.rememberConversation(conversation)
 
     this.pendingConversations.add(conversation.id)
     const turnId = this.createId()
@@ -722,6 +764,7 @@ export class AiWorkspaceService {
         assistantSegmentClosed: false,
         assistantSegmentText: '',
         reasoningText: '',
+        pendingApprovals: new Map(),
         mode: conversation.mode,
         host,
         ...(runRequest.filePath ? { filePath: runRequest.filePath } : {}),
@@ -838,6 +881,7 @@ export class AiWorkspaceService {
       request.decision
     )
     if (resolved) {
+      active.pendingApprovals.delete(request.approvalId)
       this.emit({
         type: 'approval-resolved',
         conversationId: request.conversationId,
@@ -870,6 +914,9 @@ export class AiWorkspaceService {
     this.track(owner)
     const conversation = this.store.getConversation(request.conversationId)
     if (!conversation) throw new Error(`AI conversation ${request.conversationId} was not found.`)
+    if (conversation.documentUri && conversation.documentUri !== request.documentUri) {
+      throw new Error('Open the document for this Agent conversation before retrying.')
+    }
     const messages = this.store.listMessages(conversation.id)
     const selectedIndex = request.messageId
       ? messages.findIndex(message => message.id === request.messageId)
@@ -1052,22 +1099,21 @@ export class AiWorkspaceService {
       return
     }
     if (event.type === 'approval-requested') {
-      this.emit({
-        type: 'approval-requested',
-        approval: {
-          id: event.approvalId,
-          runId: active.turnId,
-          conversationId: active.conversationId,
-          provider: event.provider,
-          kind: event.kind,
-          title: event.title,
-          ...(event.detail ? { detail: event.detail } : {}),
-          ...(event.command ? { command: event.command } : {}),
-          ...(event.paths?.length ? { paths: event.paths } : {}),
-          options: event.options,
-          requestedAt: this.now()
-        }
-      })
+      const approval: AiApprovalRequest = {
+        id: event.approvalId,
+        runId: active.turnId,
+        conversationId: active.conversationId,
+        provider: event.provider,
+        kind: event.kind,
+        title: event.title,
+        ...(event.detail ? { detail: event.detail } : {}),
+        ...(event.command ? { command: event.command } : {}),
+        ...(event.paths?.length ? { paths: event.paths } : {}),
+        options: event.options,
+        requestedAt: this.now()
+      }
+      active.pendingApprovals.set(approval.id, approval)
+      this.emit({ type: 'approval-requested', approval })
       return
     }
     if (event.type === 'text-delta') {

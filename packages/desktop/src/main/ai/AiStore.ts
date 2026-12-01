@@ -56,6 +56,7 @@ interface AiConversationRow {
   permission_mode: AiPermissionMode | null
   template_ids_json: string
   workspace_path: string | null
+  document_uri: string | null
   native_session_id: string | null
   native_session_file: string | null
   status: AiConversationStatus
@@ -134,6 +135,7 @@ export interface AiConversationCreateRequest {
   permissionMode?: AiPermissionMode
   templateIds?: string[]
   workspacePath?: string
+  documentUri?: string
 }
 
 export interface AiTemplateSaveRequest {
@@ -339,8 +341,8 @@ export class AiStore {
     this.db.prepare(`
       INSERT INTO ai_conversations (
         id, title, mode, config_id, provider, model_id, effort_json, permission_mode, template_ids_json,
-        workspace_path, status, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?)
+        workspace_path, document_uri, status, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?)
     `).run(
       id,
       request.title.trim() || 'New conversation',
@@ -352,6 +354,7 @@ export class AiStore {
       request.permissionMode ?? 'request',
       JSON.stringify(request.templateIds ?? []),
       optionalText(request.workspacePath),
+      optionalText(request.documentUri),
       now,
       now
     )
@@ -362,7 +365,7 @@ export class AiStore {
     this.db.prepare(`
       UPDATE ai_conversations SET
         title = ?, mode = ?, config_id = ?, provider = ?, model_id = ?, effort_json = ?, permission_mode = ?,
-        template_ids_json = ?, workspace_path = ?, native_session_id = ?, native_session_file = ?,
+        template_ids_json = ?, workspace_path = ?, document_uri = ?, native_session_id = ?, native_session_file = ?,
         status = ?, updated_at = ?
       WHERE id = ?
     `).run(
@@ -375,6 +378,7 @@ export class AiStore {
       conversation.permissionMode ?? 'request',
       JSON.stringify(conversation.templateIds),
       optionalText(conversation.workspacePath),
+      optionalText(conversation.documentUri),
       conversation.nativeSessionId ?? null,
       conversation.nativeSessionFile ?? null,
       conversation.status,
@@ -400,26 +404,57 @@ export class AiStore {
 
   deleteConversation(id: string): boolean {
     const changes = this.db.prepare('DELETE FROM ai_conversations WHERE id = ?').run(id).changes
-    if (this.getActiveConversationId() === id) this.setActiveConversationId(undefined)
+    this.db.prepare(`
+      DELETE FROM ai_meta
+      WHERE value = ? AND (key = 'active_conversation_id' OR key GLOB 'active_conversation_id:*')
+    `).run(id)
     return Number(changes) > 0
   }
 
-  getActiveConversationId(): string | undefined {
-    const row = this.db.prepare('SELECT value FROM ai_meta WHERE key = \'active_conversation_id\'')
-      .get() as { value: string } | undefined
-    return row?.value || undefined
+  getActiveConversationId(documentUri?: string): string | undefined {
+    const key = documentUri ? `active_conversation_id:${documentUri}` : 'active_conversation_id'
+    const row = this.db.prepare('SELECT value FROM ai_meta WHERE key = ?')
+      .get(key) as { value: string } | undefined
+    if (!documentUri || (row && this.getConversation(row.value)?.documentUri === documentUri)) {
+      return row?.value || undefined
+    }
+    const latest = this.db.prepare(`
+      SELECT id FROM ai_conversations WHERE document_uri = ?
+      ORDER BY updated_at DESC, id ASC LIMIT 1
+    `).get(documentUri) as { id: string } | undefined
+    return latest?.id
   }
 
-  setActiveConversationId(id?: string): void {
+  setActiveConversationId(id?: string, documentUri?: string): void {
+    const key = documentUri ? `active_conversation_id:${documentUri}` : 'active_conversation_id'
     if (!id) {
-      this.db.prepare('DELETE FROM ai_meta WHERE key = \'active_conversation_id\'').run()
+      this.db.prepare('DELETE FROM ai_meta WHERE key = ?').run(key)
       return
     }
     if (!this.getConversation(id)) throw new Error(`AI conversation ${id} was not found.`)
     this.db.prepare(`
-      INSERT INTO ai_meta (key, value) VALUES ('active_conversation_id', ?)
+      INSERT INTO ai_meta (key, value) VALUES (?, ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value
-    `).run(id)
+    `).run(key, id)
+  }
+
+  linkSavedDocument(untitledUri: string, fileUri: string, workspacePath: string): void {
+    const lastId = this.getActiveConversationId(untitledUri)
+    if (!lastId) return
+    this.db.exec('BEGIN')
+    try {
+      this.db.prepare(`
+        UPDATE ai_conversations
+        SET document_uri = ?, workspace_path = COALESCE(workspace_path, ?)
+        WHERE document_uri = ?
+      `).run(fileUri, workspacePath, untitledUri)
+      this.setActiveConversationId(lastId, fileUri)
+      this.setActiveConversationId(undefined, untitledUri)
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
   }
 
   getPreferences(): AiWorkspacePreferences {
@@ -630,6 +665,7 @@ export class AiStore {
         permission_mode TEXT NOT NULL DEFAULT 'request',
         template_ids_json TEXT NOT NULL DEFAULT '[]',
         workspace_path TEXT,
+        document_uri TEXT,
         native_session_id TEXT,
         native_session_file TEXT,
         status TEXT NOT NULL,
@@ -701,6 +737,24 @@ export class AiStore {
     if (!conversationColumns.some(column => column.name === 'permission_mode')) {
       this.db.exec("ALTER TABLE ai_conversations ADD COLUMN permission_mode TEXT NOT NULL DEFAULT 'request'")
     }
+    if (!conversationColumns.some(column => column.name === 'document_uri')) {
+      this.db.exec(`
+        BEGIN;
+        ALTER TABLE ai_conversations ADD COLUMN document_uri TEXT;
+        UPDATE ai_conversations
+        SET document_uri = (
+          SELECT MIN(document_uri) FROM ai_change_sets
+          WHERE conversation_id = ai_conversations.id
+          HAVING COUNT(DISTINCT document_uri) = 1 AND MIN(document_uri) GLOB 'file://*'
+        )
+        WHERE mode = 'agent';
+        COMMIT;
+      `)
+    }
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS ai_conversations_document_updated
+      ON ai_conversations(document_uri, updated_at DESC, id)
+    `)
     // No host process survives reopening the store, so persisted in-flight work is retryable failure.
     this.db.exec(`
       UPDATE ai_conversations SET status = 'failed' WHERE status = 'running';
@@ -810,6 +864,7 @@ export class AiStore {
       permissionMode: row.permission_mode === 'full-access' ? 'full-access' : 'request',
       templateIds: parseJson<string[]>(row.template_ids_json, []),
       ...(row.workspace_path ? { workspacePath: row.workspace_path } : {}),
+      ...(row.document_uri ? { documentUri: row.document_uri } : {}),
       ...(row.native_session_id ? { nativeSessionId: row.native_session_id } : {}),
       ...(row.native_session_file ? { nativeSessionFile: row.native_session_file } : {}),
       status: row.status,

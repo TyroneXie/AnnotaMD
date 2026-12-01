@@ -1,7 +1,7 @@
 <template>
   <div
     ref="sourceCodeContainer"
-    class="source-code"
+    class="source-code annotamd-editor-width-stable"
   />
 </template>
 
@@ -420,8 +420,8 @@ onBeforeUnmount(() => {
 .source-code .CodeMirror {
   height: auto;
   margin: 50px auto;
-  width: min(100%, var(--annotamd-editor-area-width, 980px));
-  max-width: min(100%, 940px);
+  width: var(--annotamd-editor-area-width, 100%);
+  max-width: 100%;
   padding-inline: var(--annotamd-editor-side-padding, 56px);
   box-sizing: border-box;
   background: transparent;

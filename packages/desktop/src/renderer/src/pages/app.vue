@@ -467,7 +467,7 @@ onBeforeUnmount(() => {
 }
 
 :global(.annotamd-editor-width-stable) {
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
 }
 
 :global(.annotamd-editor-width-stable::-webkit-scrollbar) {

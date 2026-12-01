@@ -83,7 +83,7 @@ describe('theme.ts style injection helpers', () => {
       expect(css).toContain('--annotamd-editor-side-padding: 80px;')
     })
 
-    it.each([[0, 24], [400, 240], [NaN, 56]])('bounds margin %s to %s', (value, expected) => {
+    it.each([[-4, 0], [0, 0], [12, 12], [400, 240], [NaN, 56]])('bounds margin %s to %s', (value, expected) => {
       setEditorSidePadding(value)
       expect(styleHtml('editor-width')).toContain(`--annotamd-editor-side-padding: ${expected}px;`)
     })

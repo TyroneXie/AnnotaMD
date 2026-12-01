@@ -1,3 +1,10 @@
+export const createAgentDocumentUri = (documentId: string, filePath?: string): string => {
+  if (!filePath) return `annotamd://document/${encodeURIComponent(documentId)}`
+  const normalizedPath = filePath.replace(/\\/g, '/')
+  const encodedPath = encodeURI(normalizedPath).replace(/#/g, '%23').replace(/\?/g, '%3F')
+  return normalizedPath.startsWith('/') ? `file://${encodedPath}` : `file:///${encodedPath}`
+}
+
 export interface AgentDocumentTarget {
   documentId: string
   documentUri: string

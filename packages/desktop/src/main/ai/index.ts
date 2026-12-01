@@ -1,6 +1,8 @@
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { app, BrowserWindow } from 'electron'
+import log from 'electron-log'
+import { createAgentDocumentUri } from '@shared/types/agentDocumentTransactions'
 import { AgentDocumentRendererBridge } from '../agentDocumentBridge/AgentDocumentRendererBridge'
 import { AgentDocumentScopeService } from '../agentDocumentBridge/AgentDocumentScopeService'
 import { getCommentService } from '../comments'
@@ -85,6 +87,17 @@ export const getAiDocumentRendererBridge = (): AgentDocumentRendererBridge => {
 export const stopAiRunsForDocument = async(filePath: string): Promise<number> => (
   service ? await service.stopForDocument(filePath) : 0
 )
+
+export const linkSavedAgentDocument = (tabId: string, filePath: string): void => {
+  if (!service && !existsSync(join(app.getPath('userData'), 'ai-workspace.sqlite'))) return
+  try {
+    getAiWorkspaceService().linkSavedDocument(
+      createAgentDocumentUri(tabId), createAgentDocumentUri(tabId, filePath), dirname(filePath)
+    )
+  } catch (error) {
+    log.warn('Could not associate Agent chats with the saved document.', error)
+  }
+}
 
 export const disposeAiWorkspace = async(): Promise<void> => {
   const currentService = service

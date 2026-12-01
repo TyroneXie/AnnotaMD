@@ -9,7 +9,8 @@ import type {
   AiSendRequest,
   AiStopRequest,
   AiTemplateSaveRequest,
-  AiWorkspacePreferences
+  AiWorkspacePreferences,
+  AiWorkspaceSnapshotRequest
 } from '@shared/types/aiWorkspace'
 import type { AgentDocumentTransactionBridgeResponse } from '@shared/types/agentDocumentTransactions'
 import type { AiSelectionRequest } from '@shared/types/aiSelection'
@@ -33,8 +34,8 @@ const windowIdFor = (sender: WebContents): number => {
 }
 
 export const registerAiWorkspaceHandlers = (): void => {
-  ipcMain.handle('annotamd::ai::snapshot', event => (
-    getAiWorkspaceService().getSnapshot(asOwner(event.sender))
+  ipcMain.handle('annotamd::ai::snapshot', (event, request?: AiWorkspaceSnapshotRequest) => (
+    getAiWorkspaceService().getSnapshot(asOwner(event.sender), request)
   ))
   ipcMain.handle('annotamd::ai::preferences:get', event => (
     getAiWorkspaceService().getPreferences(asOwner(event.sender))
@@ -73,12 +74,12 @@ export const registerAiWorkspaceHandlers = (): void => {
       getAiWorkspaceService().createConversation(asOwner(event.sender), request)
     )
   )
-  ipcMain.handle('annotamd::ai::conversations:select', (event, conversationId: string) => {
-    const service = getAiWorkspaceService()
-    const owner = asOwner(event.sender)
-    const messages = service.selectConversation(owner, conversationId)
-    return { messages, changeSets: service.listChangeSets(owner, conversationId) }
-  })
+  ipcMain.handle(
+    'annotamd::ai::conversations:select',
+    (event, conversationId: string, documentUri?: string | null) => (
+      getAiWorkspaceService().selectConversation(asOwner(event.sender), conversationId, documentUri)
+    )
+  )
   ipcMain.handle(
     'annotamd::ai::conversations:rename',
     (event, request: AiConversationRenameRequest) => (

@@ -82,7 +82,8 @@ import type {
   AiTemplateSaveRequest,
   AiWorkspaceEvent,
   AiWorkspacePreferences,
-  AiWorkspaceSnapshot
+  AiWorkspaceSnapshot,
+  AiWorkspaceSnapshotRequest
 } from './aiWorkspace'
 import type {
   AgentDocumentTransactionBridgeRequest,
@@ -99,7 +100,7 @@ export interface LinkPreviewMetadata {
 // =================================================================
 
 export interface IpcInvokeChannels {
-  'annotamd::ai::snapshot': { args: []; ret: AiWorkspaceSnapshot }
+  'annotamd::ai::snapshot': { args: [request?: AiWorkspaceSnapshotRequest]; ret: AiWorkspaceSnapshot }
   'annotamd::ai::preferences:get': { args: []; ret: AiWorkspacePreferences }
   'annotamd::ai::preferences:save': {
     args: [preferences: AiWorkspacePreferences]
@@ -130,7 +131,7 @@ export interface IpcInvokeChannels {
     ret: AiConversation
   }
   'annotamd::ai::conversations:select': {
-    args: [conversationId: string]
+    args: [conversationId: string, documentUri?: string | null]
     ret: AiConversationContents
   }
   'annotamd::ai::conversations:rename': {
