@@ -8,7 +8,8 @@
 
 import type { AnnotaMDAgentProfile } from './agentProfiles'
 
-export const EDITOR_SIDE_PADDING_MIN = 8
+// 40px block button, 26px heading disclosure offset, and 2px editor inset.
+export const EDITOR_SIDE_PADDING_MIN = 68
 
 export interface IUserPreferences {
   autoSave?: boolean

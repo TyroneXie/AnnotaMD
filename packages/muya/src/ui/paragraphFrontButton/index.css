@@ -2,7 +2,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    min-width: 48px;
+    min-width: 40px;
     height: 24px;
 }
 
@@ -11,7 +11,7 @@
     align-items: center;
     justify-content: center;
     box-sizing: border-box;
-    min-width: 48px;
+    min-width: 40px;
     height: 24px;
     overflow: hidden;
 
@@ -50,8 +50,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 30px;
-    min-width: 30px;
+    width: 24px;
+    min-width: 24px;
     height: 22px;
     padding: 0;
     box-sizing: border-box;
@@ -285,8 +285,8 @@
     gap: 2.5px 3px;
     align-content: center;
     justify-content: center;
-    flex: 0 0 16px;
-    width: 16px;
+    flex: 0 0 14px;
+    width: 14px;
     height: 22px;
     border-left: 1px solid #eceff3;
     background: #fff;

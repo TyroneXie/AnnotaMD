@@ -3,6 +3,7 @@ import bus from '../bus'
 import { setLanguage } from '../i18n'
 import type { AnnotaMDAgentProfile } from '@shared/types/agentProfiles'
 import { DEFAULT_AGENT_PROMPT_TEMPLATE } from '@shared/types/agentTurns'
+import { EDITOR_SIDE_PADDING_MIN } from '@shared/types/preferences'
 
 // Finite-value unions where the runtime currently constrains the field.
 // We keep these as plain strings everywhere else to avoid forcing prematurely
@@ -185,7 +186,7 @@ export const usePreferencesStore = defineStore('preferences', {
     codeBlockLineNumbers: true,
     trimUnnecessaryCodeBlockEmptyLines: true,
     wrapCodeBlocks: false,
-    editorSidePadding: 56,
+    editorSidePadding: EDITOR_SIDE_PADDING_MIN,
     editorLineWidth: '',
 
     autoPairBracket: true,

@@ -150,7 +150,7 @@ body.annotamd-image-viewer-open .annotamd-sticky-table-header {
   max-width: 100%;
   margin: 0 auto;
   box-sizing: border-box;
-  padding: 28px var(--annotamd-editor-side-padding, 56px) 100vh;
+  padding: 28px var(--annotamd-editor-side-padding, 68px) 100vh;
   overflow-x: hidden !important;
   color: var(--ui-text);
   font-size: var(--mu-font-size, 15px);

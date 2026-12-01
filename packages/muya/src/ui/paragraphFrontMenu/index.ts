@@ -112,7 +112,7 @@ const IMAGE_DELETE_MENU = {
 };
 
 const defaultOptions = {
-    placement: 'bottom' as const,
+    placement: 'bottom-start' as const,
     offsetOptions: {
         mainAxis: 0,
         crossAxis: 0,
@@ -210,10 +210,10 @@ export class ParagraphFrontMenu extends BaseFloat {
 
         eventCenter.attachDOMEvent(container!, 'mouseleave', enterLeaveHandler);
         eventCenter.attachDOMEvent(container!, 'focusout', enterLeaveHandler);
-        eventCenter.attachDOMEvent(container!, 'keydown', (event: Event) => {
-            if (event instanceof KeyboardEvent && event.key === 'Escape')
+        eventCenter.attachDOMEvent(document, 'keydown', (event: Event) => {
+            if (this.status && event instanceof KeyboardEvent && event.key === 'Escape')
                 closeMenu();
-        });
+        }, true);
     }
 
     private _isActiveType(block: Parent, label: string): boolean {

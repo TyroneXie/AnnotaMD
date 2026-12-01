@@ -422,7 +422,7 @@ onBeforeUnmount(() => {
   margin: 50px auto;
   width: var(--annotamd-editor-area-width, 100%);
   max-width: 100%;
-  padding-inline: var(--annotamd-editor-side-padding, 56px);
+  padding-inline: var(--annotamd-editor-side-padding, 68px);
   box-sizing: border-box;
   background: transparent;
 }

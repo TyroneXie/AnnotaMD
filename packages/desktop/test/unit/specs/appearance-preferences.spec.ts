@@ -50,10 +50,10 @@ describe('appearance preferences', () => {
   it('offers one always-enabled margin control with the same default in both processes', () => {
     const schema = JSON.parse(read('packages/desktop/src/main/preferences/schema.json'))
     const defaults = JSON.parse(read('packages/desktop/static/preference.json'))
-    expect(schema.editorSidePadding.default).toBe(56)
-    expect(EDITOR_SIDE_PADDING_MIN).toBe(8)
+    expect(EDITOR_SIDE_PADDING_MIN).toBe(68)
+    expect(schema.editorSidePadding.default).toBe(EDITOR_SIDE_PADDING_MIN)
     expect(schema.editorSidePadding.minimum).toBe(EDITOR_SIDE_PADDING_MIN)
-    expect(defaults.editorSidePadding).toBe(56)
+    expect(defaults.editorSidePadding).toBe(EDITOR_SIDE_PADDING_MIN)
     const appearance = read('packages/desktop/src/renderer/src/prefComponents/theme/index.vue')
     expect(appearance).toMatch(/:value="editorSidePadding"\s+:min="EDITOR_SIDE_PADDING_MIN"/)
     expect(appearance).toContain(':max="240"')

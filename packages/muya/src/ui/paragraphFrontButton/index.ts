@@ -10,6 +10,7 @@ import { BLOCK_DOM_PROPERTY } from '../../config';
 import { isMouseEvent, throttle, verticalPositionInRect } from '../../utils';
 import { h, patch } from '../../utils/snabbdom';
 import { renderActionIcon } from '../actionIcons';
+import { clampFloatXToBoundary } from '../baseFloat';
 import { getIcon } from './config';
 
 import '../actionIcons.css';
@@ -721,8 +722,10 @@ export class ParagraphFrontButton {
             }).then(({ x, y }) => {
                 if (this._block !== block || this._kindOverride !== kindOverride)
                     return;
+                const editorBounds = this.muya.domNode.getBoundingClientRect();
+                const safeX = clampFloatXToBoundary(x, floatBox.offsetWidth, editorBounds, 2);
                 Object.assign(floatBox.style, {
-                    left: `${x}px`,
+                    left: `${safeX}px`,
                     top: `${y}px`,
                     opacity: 1,
                 });

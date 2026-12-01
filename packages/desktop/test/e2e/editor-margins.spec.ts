@@ -11,7 +11,7 @@ import {
   waitForEditor
 } from './helpers'
 
-const markdown = '# Responsive document\n\nThe document text should use the available editor width as the window grows.\n'
+const markdown = '# Responsive document\n\nThe document text should use the available editor width as the window grows.\n\n1. Numbered item\n2. Another item\n'
 
 async function openAppearance(app: ElectronApplication) {
   const pending = app.waitForEvent('window')
@@ -103,31 +103,31 @@ test('a single saved side-margin value controls the responsive document', async(
     const control = () => settings.locator('.pref-range-item').filter({ hasText: /Side margins|左右留白/ })
     const input = () => control().locator('input')
     await expect(input()).toBeEnabled()
-    await expect(input()).toHaveValue('56')
+    await expect(input()).toHaveValue('68')
     await expect(settings.getByText(/Fit document width to window|正文宽度随窗口变化/)).toHaveCount(0)
     await resize(app, page, 1100)
     const narrow = await width(page)
     await resize(app, page, 1650)
     await expect.poll(() => width(page)).toBeGreaterThan(narrow + 300)
-    await expectMargins(page, wysiwyg, 56)
+    await expectMargins(page, wysiwyg, 68)
     await settings.bringToFront()
-    await input().fill('24')
+    await input().fill('96')
     await input().press('Tab')
-    await expectMargins(page, wysiwyg, 24)
+    await expectMargins(page, wysiwyg, 96)
     await control().getByRole('button', { name: / -$/ }).click()
-    await expect(input()).toHaveValue('20')
-    await expectMargins(page, wysiwyg, 20)
+    await expect(input()).toHaveValue('92')
+    await expectMargins(page, wysiwyg, 92)
     await input().fill('0')
     await input().press('Tab')
-    await expect(input()).toHaveValue('8')
-    await expectMargins(page, wysiwyg, 8)
+    await expect(input()).toHaveValue('68')
+    await expectMargins(page, wysiwyg, 68)
     await closeAppearance(app, settings)
     settings = await openAppearance(app)
-    await expect(input()).toHaveValue('8')
+    await expect(input()).toHaveValue('68')
     await expect(control().getByRole('button', { name: / -$/ })).toBeDisabled()
     await input().fill('0')
     await input().press('Tab')
-    await expect(input()).toHaveValue('8')
+    await expect(input()).toHaveValue('68')
     await settings.screenshot({ path: '/tmp/annotamd-margin-settings.png' })
     await closeAppearance(app, settings)
 
@@ -135,16 +135,16 @@ test('a single saved side-margin value controls the responsive document', async(
     for (const factor of [0.875, 1.125, 1]) {
       await sendIpcToRenderer(app, 'annotamd::window-zoom', factor)
       await expect.poll(() => page.evaluate(() => devicePixelRatio)).toBeCloseTo(baseScale * factor)
-      await expectMargins(page, wysiwyg, 8)
+      await expectMargins(page, wysiwyg, 68)
     }
     await page.screenshot({ path: '/tmp/annotamd-margin-document.png' })
     const commentToggle = page.locator('.editor-tabs .comment-pane-toggle')
     await commentToggle.click()
     await expect(page.locator('.annotamd-comment-pane')).toBeVisible()
-    await expectMargins(page, wysiwyg, 8)
+    await expectMargins(page, wysiwyg, 68)
     await commentToggle.click()
     await enterSourceMode(page, app)
-    await expectMargins(page, source, 8)
+    await expectMargins(page, source, 68)
     await expectNoRendererErrors(app)
   } finally { await app.close() }
 })
@@ -162,33 +162,63 @@ test('keeps the editor block menu off the sidebar toolbar at the minimum margin'
     if (await activeToggle.count()) await activeToggle.click()
     await expect(page.locator('.side-bar')).toHaveCSS('width', '48px')
     const editor = page.locator('.editor-component')
-    await expectMargins(page, wysiwyg, 8)
+    await expectMargins(page, wysiwyg, 68)
     await expect(editor.locator('.mu-container')).toHaveCSS('font-size', '17px')
 
     const heading = editor.locator('h1.mu-atx-heading').first()
     const rail = (await toolbar.boundingBox())!
     const block = (await heading.boundingBox())!
     const editorBox = (await editor.boundingBox())!
-    const railX = rail.x + rail.width / 2
+    const railX = rail.x + rail.width - 4
     const blockY = block.y + block.height - 2
     expect(railX + 100).toBeGreaterThan(block.x)
     // The pointer is over the rail, aligned with the first heading. Wait for
     // the throttled hover handler and its opacity transition before asserting absence.
     await page.mouse.move(railX, blockY)
     const wrapper = page.locator('.mu-front-button-wrapper')
+    const menu = page.locator('.mu-front-menu')
     await page.waitForTimeout(550)
     await expect(wrapper).toHaveCSS('opacity', '0')
 
     await page.mouse.move((editorBox.x + block.x) / 2, blockY)
     await expect(wrapper).toHaveCSS('opacity', '1')
     await wrapper.locator('button.heading').click()
-    await expect(page.locator('.mu-front-menu').locator('..')).toHaveCSS('opacity', '1')
+    await expect(menu.locator('..')).toHaveCSS('opacity', '1')
     await page.keyboard.press('Escape')
+    await expect(menu.locator('..')).toHaveCSS('opacity', '0')
 
     await heading.hover()
     await expect(wrapper).toHaveCSS('opacity', '1')
     await page.mouse.move(railX, blockY)
     await expect(wrapper).toHaveCSS('opacity', '0')
+
+    const agentToggle = toolbar.locator('.sidebar-agent-toggle')
+    await agentToggle.click()
+    await expect(agentToggle).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.side-bar .right-column')).toBeVisible()
+    const numberedItem = editor.locator('ol.mu-order-list > li').first()
+    await expect(heading.locator('.mu-section-collapse-indicator')).toHaveCount(1)
+    for (const [target, kind, markerSpace] of [
+      [heading, 'heading', 23],
+      [numberedItem, 'order-list', 20]
+    ] as const) {
+      await target.hover()
+      const button = wrapper.locator(`button.${kind}`)
+      await expect(wrapper).toHaveCSS('opacity', '1')
+      const editorBounds = (await editor.boundingBox())!
+      const targetBounds = (await target.boundingBox())!
+      const buttonBounds = (await button.boundingBox())!
+      expect(buttonBounds.x).toBeGreaterThanOrEqual(editorBounds.x)
+      expect(buttonBounds.x + buttonBounds.width).toBeLessThanOrEqual(targetBounds.x - markerSpace)
+      expect(buttonBounds.width).toBe(40)
+      expect(Math.abs(buttonBounds.y - targetBounds.y)).toBeLessThan(1)
+
+      await button.click()
+      await expect(menu.locator('..')).toHaveCSS('opacity', '1')
+      expect((await menu.boundingBox())!.x).toBeGreaterThanOrEqual(editorBounds.x)
+      await page.keyboard.press('Escape')
+      await expect(menu.locator('..')).toHaveCSS('opacity', '0')
+    }
     await expectNoRendererErrors(app)
   } finally { await app.close() }
 })

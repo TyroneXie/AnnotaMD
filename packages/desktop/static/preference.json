@@ -31,7 +31,7 @@
   "codeBlockLineNumbers": true,
   "trimUnnecessaryCodeBlockEmptyLines": true,
   "wrapCodeBlocks": false,
-  "editorSidePadding": 56,
+  "editorSidePadding": 68,
   "editorLineWidth": "",
 
   "autoPairBracket": true,
