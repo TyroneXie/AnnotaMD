@@ -109,11 +109,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # Release preflight dispatches this workflow without a pull request.
+      # Use visible windows on the virtual display for Electron input and rendering.
       - name: Verify editor layout
         if: matrix.platform == 'linux'
-        env:
-          ANNOTAMD_TEST_BACKGROUND: '1'
         run: xvfb-run --auto-servernum --server-args='-screen 0 1920x1080x24' npm --prefix packages/desktop run test:e2e:editor-layout
 
       - name: build-mac

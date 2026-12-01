@@ -134,7 +134,7 @@ test('a single saved side-margin value controls the responsive document', async(
     await input().fill('0')
     await input().press('Tab')
     await expect(input()).toHaveValue('68')
-    await settings.screenshot({ path: '/tmp/annotamd-margin-settings.png' })
+    if (!process.env.CI) await settings.screenshot({ path: '/tmp/annotamd-margin-settings.png' })
     await closeAppearance(app, settings)
 
     const baseScale = await page.evaluate(() => devicePixelRatio)
@@ -143,7 +143,7 @@ test('a single saved side-margin value controls the responsive document', async(
       await expect.poll(() => page.evaluate(() => devicePixelRatio)).toBeCloseTo(baseScale * factor)
       await expectMargins(page, wysiwyg, 68)
     }
-    await page.screenshot({ path: '/tmp/annotamd-margin-document.png' })
+    if (!process.env.CI) await page.screenshot({ path: '/tmp/annotamd-margin-document.png' })
     const commentToggle = page.locator('.editor-tabs .comment-pane-toggle')
     await commentToggle.click()
     await expect(page.locator('.annotamd-comment-pane')).toBeVisible()
@@ -200,7 +200,7 @@ test('keeps the editor block menu off the sidebar toolbar at the minimum margin'
       [0, 4, 2, 2], [5, 4, 2, 2],
       [0, 8, 2, 2], [5, 8, 2, 2]
     ])
-    await wrapper.locator('button.heading').click()
+    await wrapper.locator('button.heading').click({ timeout: 5000 })
     await expect(menu.locator('..')).toHaveCSS('opacity', '1')
     await page.keyboard.press('Escape')
     await expect(menu.locator('..')).toHaveCSS('opacity', '0')
@@ -220,7 +220,7 @@ test('keeps the editor block menu off the sidebar toolbar at the minimum margin'
       [heading, 'heading', 23],
       [numberedItem, 'order-list', 20]
     ] as const) {
-      await target.hover()
+      await target.hover({ timeout: 5000 })
       const button = wrapper.locator(`button.${kind}`)
       await expect(wrapper).toHaveCSS('opacity', '1')
       const editorBounds = (await editor.boundingBox())!
@@ -232,7 +232,7 @@ test('keeps the editor block menu off the sidebar toolbar at the minimum margin'
       expect(buttonBounds.height).toBe(20)
       expect(Math.abs(buttonBounds.y - targetBounds.y)).toBeLessThan(1)
 
-      await button.click()
+      await button.click({ timeout: 5000 })
       await expect(menu.locator('..')).toHaveCSS('opacity', '1')
       expect((await menu.boundingBox())!.x).toBeGreaterThanOrEqual(editorBounds.x)
       await page.keyboard.press('Escape')

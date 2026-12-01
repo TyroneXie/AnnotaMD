@@ -103,7 +103,7 @@
 - 统一使用 `npm run verify:*` 调用仓库内已经安装的测试工具，避免验证过程中意外重新安装依赖。
 - 小改动优先运行对应的定向验证包；只有跨模块改动才运行 `verify:feature`，发布前才运行全量构建和打包。
 - 现象：执行 `npm --prefix packages/desktop run test:e2e -- <单文件>` 仍会同时运行整个 `test/e2e` 目录。根因：`test:e2e` 脚本已经固定包含该目录，后附参数只会追加目标。推荐做法：单文件验证直接在 `packages/desktop` 下执行 `./node_modules/.bin/playwright test <单文件> --config test/e2e/playwright.config.ts --workers=1`。验证方式：启动日志应显示 `Running 1 test using 1 worker`。
-- 不依赖系统窗口焦点的开发版 E2E 可设置 `ANNOTAMD_TEST_BACKGROUND=1`。测试启动器会隐藏窗口并屏蔽激活操作，避免抢占前台。启动器必须带应用版本的 `package.json`，Linux 直接运行裸脚本时 Electron 会返回 `0.0`，使偏好设置迁移在启动阶段失败。用 Linux `test:e2e:editor-layout` 校验启动；需要验证原生光标绘制或窗口焦点时使用可见窗口。
+- 不依赖系统窗口焦点的开发版 E2E 可设置 `ANNOTAMD_TEST_BACKGROUND=1`。测试启动器会隐藏窗口并屏蔽激活操作，避免抢占前台。启动器必须带应用版本的 `package.json`，Linux 直接运行裸脚本时 Electron 会返回 `0.0`，使偏好设置迁移在启动阶段失败。Linux 预检在 Xvfb 虚拟显示器中使用正常显示的窗口运行 `test:e2e:editor-layout`，隐藏窗口模式下截图可能超时。CI 根据布局和交互断言判定，供人工预览的截图由本地运行保存。
 
 ### 界面验证结论
 
