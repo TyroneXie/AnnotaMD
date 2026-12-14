@@ -11,6 +11,7 @@ on:
       - docs/assets/annotamd-icon.png
       - docs/assets/annotamd-readme-showcase.png
       - docs/assets/annotamd-readme-ask-ai.png
+      - docs/assets/annotamd-readme-comment.png
 
 permissions:
   contents: read
@@ -31,7 +32,7 @@ jobs:
         run: |
           mkdir -p _site/assets
           cp docs/index.html _site/
-          cp docs/assets/annotamd-{hero,icon,readme-showcase,readme-ask-ai}.png _site/assets/
+          cp docs/assets/annotamd-{hero,icon,readme-showcase,readme-ask-ai,readme-comment}.png _site/assets/
       - uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: _site

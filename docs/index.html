@@ -435,15 +435,24 @@
       .shot {
         display: block;
         width: 100%;
-        padding: clamp(12px, 3vw, 50px);
-        background: #e7f1ff;
-        border-radius: 20px;
+        padding: clamp(12px, 2vw, 28px);
+        background: linear-gradient(120deg, #e2efff, #def5f3);
+        border-radius: 24px;
         cursor: zoom-in;
       }
       .shot img {
         width: 100%;
-        border-radius: 8px;
-        box-shadow: 0 14px 30px #2c4e7821;
+        border-radius: 14px;
+        margin: auto;
+        box-shadow:
+          0 14px 32px -12px #2446694d,
+          0 0 0 1px #14294312;
+      }
+      .shot img[data-view='comment'] {
+        max-width: 570px;
+      }
+      .shot img[data-view='ask-ai'] {
+        max-width: 970px;
       }
       .caption {
         margin: 16px auto 0;
@@ -717,12 +726,15 @@
           gap: 4px;
         }
         .tabs button {
-          font-size: 15px;
-          padding: 7px 12px;
+          font-size: 14px;
+          padding: 7px 8px;
         }
         .shot {
           padding: 7px;
-          border-radius: 10px;
+          border-radius: 12px;
+        }
+        .shot img {
+          border-radius: 6px;
         }
         .faq summary {
           font-size: 17px;
@@ -983,27 +995,29 @@
       <section class="wrap workspace" id="workspace">
         <h2 class="feature-title">从一条评论，到一次修改。</h2>
         <p class="section-intro">
-          写发布说明时，发现一句话没说清楚。可以就地问一句，也可以让侧栏助手通读评论，整理出整篇稿子要补的内容。
+          “沿海这段路很美”，怎么写得更具体？在胶囊布局里，左边看 AI
+          建议，中间写手记，右边的评论跟着原句走。
         </p>
         <div class="tabs" role="group" aria-label="查看不同编辑器界面">
-          <button type="button" aria-pressed="true" data-shot="showcase">正文与评论</button>
+          <button type="button" aria-pressed="true" data-shot="showcase">胶囊布局</button>
+          <button type="button" aria-pressed="false" data-shot="comment">批注特写</button>
           <button type="button" aria-pressed="false" data-shot="ask-ai">选区询问 AI</button>
         </div>
         <figure>
           <button type="button" class="shot" aria-label="放大当前界面截图">
             <img
               id="screen"
-              width="1580"
-              height="860"
+              width="2800"
+              height="1652"
               style="height: auto"
               src="assets/annotamd-readme-showcase.png"
-              alt="左侧 AI 助手整理意见，右侧评论标出正文里需要补充的安装说明。"
+              alt="胶囊布局下的骑行手记：左侧 AI 助手整理意见，中间有海岸插画和路线表，右边是两条原文评论。"
             />
           </button>
           <figcaption class="caption">
             <span id="description" aria-live="polite"
               >点评论回到原句，让 AI 按意见改稿。看过差异，再保留或回退本轮修改。</span
-            >点击图片可放大。截图来自演示文档和模拟模型。
+            >点击图片可放大。使用演示文稿与模拟模型实拍，批注特写为原图局部拼合。
           </figcaption>
         </figure>
       </section>
@@ -1117,9 +1131,14 @@
           screenImage.alt,
           byId('description').textContent
         ],
+        comment: [
+          'assets/annotamd-readme-comment.png',
+          '沿海这段路很美。旁边的批注建议把沿途听到的声音写进手记。',
+          '从原句找到评论，也能从评论跳回原句。讨论留在本机，正文里不会多出批注标记。'
+        ],
         'ask-ai': [
           'assets/annotamd-readme-ask-ai.png',
-          '选中核对安装和升级说明，在旁边的浮层里询问 AI。',
+          '选中「沿海这段路很美」，询问 AI 怎样写得更有画面感。',
           '只想弄懂一句话？选中原文就地问，改写结果可应用到选区，也可以撤销。'
         ]
       }
@@ -1129,6 +1148,7 @@
           document
             .querySelectorAll('[data-shot]')
             .forEach((button) => button.setAttribute('aria-pressed', String(button === tab)))
+          screenImage.dataset.view = tab.dataset.shot
           screenImage.src = src
           screenImage.alt = alt
           byId('description').textContent = caption
