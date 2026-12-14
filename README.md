@@ -36,13 +36,13 @@
 2. **让 AI 读懂你的意见。** 在侧栏输入「按评论帮我润色这篇手记」。内置 Pi Agent 可以一起读正文、原文引用和线程回复。切回这份文档时，还能继续上次的对话。
 3. **看过差异再决定。** 启用「请求批准」控制写入。让 AI 按确认过的建议修改文档，查看改动，保留或回退这一轮修改。
 
-![AnnotaMD 胶囊布局：左边是 AI 给出的两处润色建议，中间是带插画和路线表的骑行手记，右边的两条评论分别对应里程和海边的描写。](docs/assets/annotamd-readme-showcase.png)
+![AnnotaMD 胶囊布局：左边是 AI 给出的两处润色建议，中间是带插画和路线表的骑行手记，右边的两条评论分别对应里程和海边的描写。](docs/assets/annotamd-capsule-workspace-64e885d0.png)
 
 <p align="center"><sub>胶囊布局实拍，使用演示文档和模拟模型。<a href="https://tyronexie.github.io/AnnotaMD/#workspace">查看批注特写和选区问答</a></sub></p>
 
 只想改一句？选中文字，点 **询问 AI**。回答就在原文旁边。明确要求改写时，可以把结果应用到选区，之后也能撤销。
 
-![选区询问 AI：选中「沿海这段路很美」，在原文旁边询问如何写得更有画面感。](docs/assets/annotamd-readme-ask-ai.png)
+![选区询问 AI：选中「沿海这段路很美」，在原文旁边询问如何写得更有画面感。](docs/assets/annotamd-capsule-ask-ai-5327d969.png)
 
 ## 从随手记到技术文档
 

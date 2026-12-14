@@ -9,8 +9,8 @@ on:
       - docs/index.html
       - docs/assets/annotamd-hero.png
       - docs/assets/annotamd-icon.png
-      - docs/assets/annotamd-readme-showcase.png
-      - docs/assets/annotamd-readme-ask-ai.png
+      - docs/assets/annotamd-capsule-workspace-64e885d0.png
+      - docs/assets/annotamd-capsule-ask-ai-5327d969.png
       - docs/assets/annotamd-readme-comment.png
 
 permissions:
@@ -32,7 +32,11 @@ jobs:
         run: |
           mkdir -p _site/assets
           cp docs/index.html _site/
-          cp docs/assets/annotamd-{hero,icon,readme-showcase,readme-ask-ai,readme-comment}.png _site/assets/
+          cp docs/assets/annotamd-{hero,icon,readme-comment}.png _site/assets/
+          cp docs/assets/annotamd-capsule-{workspace-64e885d0,ask-ai-5327d969}.png _site/assets/
+          # Older page copies may still use the previous screenshot URLs.
+          cp _site/assets/annotamd-capsule-workspace-64e885d0.png _site/assets/annotamd-readme-showcase.png
+          cp _site/assets/annotamd-capsule-ask-ai-5327d969.png _site/assets/annotamd-readme-ask-ai.png
       - uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: _site
