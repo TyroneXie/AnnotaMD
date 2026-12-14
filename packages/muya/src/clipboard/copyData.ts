@@ -9,11 +9,12 @@ import type Clipboard from './index';
 import StateToMarkdown from '../state/stateToMarkdown';
 import { getClipBoardHtml, getSanitizeClipboardHtml } from '../utils/marked';
 import { sliceInlineMarkdown } from './inlineSlice';
-import { CopyType } from './types';
+import { CopyType, INTERNAL_MARKDOWN } from './types';
 
 export interface IClipboardPayload {
     html: string;
     text: string;
+    plainText?: string;
 }
 
 // Document-order resolution of a cross-block selection: the start/end outmost
@@ -381,8 +382,16 @@ export function getClipboardData(clipboard: Clipboard): IClipboardPayload {
 
     const copyState = collectCopyState(order);
 
-    const text = new StateToMarkdown().generate(copyState);
+    const serializer = new StateToMarkdown();
+    const text = serializer.generate(copyState);
     const html = getClipBoardHtml(text, options);
+
+    if (copyType === CopyType.NORMAL && copyState.length > 1) {
+        // Strip only the serializer's final LF per block. Newlines inside a
+        // fence, soft breaks and explicitly empty paragraphs are user content.
+        const plainText = copyState.map(state => serializer.generate([state]).replace(/\n$/, '')).join('\n');
+        return { html, text, plainText };
+    }
 
     return { html, text };
 }
@@ -408,7 +417,7 @@ export function writeClipboardData(
 
     const { copyType } = clipboard;
 
-    const { html, text } = clipboard.getClipboardData();
+    const { html, text, plainText } = clipboard.getClipboardData();
 
     // Mirror native copy behavior: leave the system clipboard untouched
     // when the selection has nothing to contribute, so a previous copy
@@ -418,7 +427,9 @@ export function writeClipboardData(
             if (text.length === 0)
                 return;
             event.clipboardData.setData('text/html', '');
-            event.clipboardData.setData('text/plain', text);
+            event.clipboardData.setData('text/plain', plainText ?? text);
+            if (plainText !== undefined)
+                event.clipboardData.setData(INTERNAL_MARKDOWN, text);
             break;
         }
 

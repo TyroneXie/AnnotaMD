@@ -47,6 +47,8 @@ const testPacks = {
       'src/block/commonMark/html/__tests__/htmlPreviewEmptyGuard.spec.ts',
       'src/editor/__tests__/initialPreviewFocus.spec.ts',
       'src/editor/__tests__/blankAreaInsert.spec.ts',
+      'src/clipboard/__tests__/trackCCut.spec.ts',
+      'src/clipboard/__tests__/copyCrossBlockLeaf.spec.ts',
       'src/editor/__tests__/dragDropImage.spec.ts',
       'src/state/__tests__/markdownToState.spec.ts',
       'src/ui/imageResizeBar/__tests__/imageResizeBarStyle.spec.ts',

@@ -360,6 +360,13 @@ class Content extends TreeNode {
         return [...pPath, 'text'];
     }
 
+    get headingMarkerLength(): number {
+        if (this.parent?.blockName !== 'atx-heading')
+            return 0;
+
+        return /^ {0,3}#{1,6}(?:\s+|$)/.exec(this.text)?.[0].length ?? 0;
+    }
+
     get text() {
         return this._text;
     }

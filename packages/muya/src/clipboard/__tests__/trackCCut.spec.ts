@@ -26,7 +26,7 @@ vi.mock('../../utils/prism/index', () => ({
     loadedLanguages: new Set(),
     transformAliasToOrigin: (s: string) => s,
     languageDisplayName: (s: string) => s,
-    loadLanguage: () => null,
+    loadLanguage: () => Promise.resolve([]),
     search: () => [],
 }));
 
@@ -99,6 +99,83 @@ async function cutAndRead(muya: Muya): Promise<string> {
     await new Promise(r => setTimeout(r, 40));
     return muya.getMarkdown();
 }
+
+describe('keyboard deletion of complete blocks', () => {
+    function press(muya: Muya, key: string) {
+        muya.domNode.focus();
+        const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+        muya.domNode.dispatchEvent(event);
+        muya.flush();
+        return muya.getMarkdown();
+    }
+
+    it.each(['Backspace', 'Delete'])('removes the heading and selected body with %s', (key) => {
+        const muya = bootMuya('# 打法\n\n多发点\n\n大幅a\n\n大幅\n\n大\n\n# 大幅啊\n');
+        const blocks = contentBlocks(muya);
+        const next = blocks.at(-1)!;
+        const last = blocks.at(-2)!;
+        if (key === 'Backspace')
+            stubSelection(muya, blocks[0], 2, last, last.text.length);
+        else
+            stubSelection(muya, last, last.text.length, blocks[0], 0, SelectionDirection.BACKWARD);
+
+        expect(press(muya, key)).toBe('# 大幅啊\n');
+        expect(contentBlocks(muya)).toHaveLength(1);
+        expect(muya.editor.activeContentBlock).toBe(next);
+        expect(muya.editor.selection.anchor?.offset).toBe(2);
+    });
+
+    it('keeps the following heading intact when the range ends at its visible start', () => {
+        const muya = bootMuya('# First\n\nbody\n\n## Next\n');
+        const [first, , next] = contentBlocks(muya);
+        stubSelection(muya, first, 2, next, 3);
+        expect(press(muya, 'Delete')).toBe('## Next\n');
+        expect(muya.editor.activeContentBlock).toBe(next);
+    });
+
+    it('removes only the selected paragraphs at the document end', () => {
+        const muya = bootMuya('keep\n\nfirst\n\nlast\n');
+        const [keep, first, last] = contentBlocks(muya);
+        stubSelection(muya, first, 0, last, last.text.length);
+        expect(press(muya, 'Backspace')).toBe('keep\n');
+        expect(contentBlocks(muya)).toHaveLength(1);
+        expect(muya.editor.activeContentBlock).toBe(keep);
+        expect(muya.editor.selection.anchor?.offset).toBe(keep.text.length);
+    });
+
+    it('places the caret in the following code body, not its hidden language input', () => {
+        const muya = bootMuya('# First\n\nbody\n\n```js\ncode\n```\n');
+        const [first, body] = contentBlocks(muya);
+        stubSelection(muya, first, 2, body, body.text.length);
+        expect(press(muya, 'Backspace')).toBe('```js\ncode\n```\n');
+        expect(muya.editor.activeContentBlock?.blockName).toBe('codeblock.content');
+    });
+
+    it('leaves one editable paragraph after deleting all visible content', () => {
+        const muya = bootMuya('# First\n\nbody\n');
+        const [first, body] = contentBlocks(muya);
+        stubSelection(muya, first, 2, body, body.text.length);
+        press(muya, 'Backspace');
+        expect(contentBlocks(muya).map(block => block.blockName)).toEqual(['paragraph.content']);
+        expect(muya.editor.activeContentBlock?.text).toBe('');
+    });
+
+    it('keeps unselected text on both sides of a partial range', () => {
+        const muya = bootMuya('# First\n\nbody\n\n# Next\n');
+        const [first, body] = contentBlocks(muya);
+        stubSelection(muya, first, 3, body, 2);
+        expect(press(muya, 'Delete')).toBe('# Fdy\n\n# Next\n');
+    });
+
+    it('retains the insertion block when typing over the same range', () => {
+        const muya = bootMuya('# First\n\nbody\n\n# Next\n');
+        const [first, body] = contentBlocks(muya);
+        stubSelection(muya, first, 2, body, body.text.length);
+        press(muya, 'a');
+        expect(muya.editor.activeContentBlock).toBe(first);
+        expect(first.text).toBe('# ');
+    });
+});
 
 describe('track C — cross-block cut keeps both endpoint tails (leaf merge)', () => {
     it('paragraph -> list item: tail of the list item survives', async () => {

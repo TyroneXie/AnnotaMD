@@ -16,7 +16,7 @@ import { autoTitleStandaloneLink } from '../utils/autoTitleLink';
 import { getClipboardImageFile, getCopyTextType, isStandaloneTableHtml, normalizePastedHTML } from '../utils/paste';
 import { mergePasteIntoHeading } from './mergePasteIntoHeading';
 import { tryPasteImage, tryReplaceSelectedImage } from './pasteImage';
-import { PasteType } from './types';
+import { INTERNAL_MARKDOWN, PasteType } from './types';
 
 // Everything the per-anchor paste handlers need from the synchronous snapshot
 // taken before any block mutation: the target leaf, its wrapper block, and the
@@ -704,8 +704,11 @@ export function pasteSelection(
     if (!event.clipboardData)
         return Promise.resolve();
 
-    const text = rawText ?? event.clipboardData.getData('text/plain');
     const html = rawHtml ?? event.clipboardData.getData('text/html');
+    const internal = !html && clipboard.pasteType === PasteType.NORMAL
+        ? event.clipboardData.getData(INTERNAL_MARKDOWN)
+        : '';
+    const text = rawText ?? (internal || event.clipboardData.getData('text/plain'));
     // Snapshot any in-memory image File (the bitmap / "Copy Image" /
     // screenshot case) synchronously too — `clipboardData.files` is also
     // detached after the first `await`.

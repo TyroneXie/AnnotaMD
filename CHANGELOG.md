@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.24.1 - 2026-12-14
+
+### Fixed
+
+- Deleting a selection that spans complete headings and paragraphs no longer leaves an empty block above the next section. One undo restores the selection's contents.
+- Copying multiple paragraphs into other apps no longer adds blank lines between them. Pasting back into AnnotaMD preserves separate paragraphs.
+
 ## 2.24.0 - 2026-12-01
 
 ### Added

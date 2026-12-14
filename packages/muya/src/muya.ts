@@ -442,7 +442,7 @@ export class Muya {
 
         // A heading's text includes its leading `# ` marker; never format the
         // marker itself, only the heading content. Clamp the start past it.
-        const markerLen = this._headingMarkerLen(anchorBlock);
+        const markerLen = anchorBlock.headingMarkerLength;
         let lo = Math.min(anchor.offset, focus.offset);
         const hi = Math.max(anchor.offset, focus.offset);
         if (markerLen > 0) {
@@ -541,7 +541,7 @@ export class Muya {
             return null;
 
         // Never format a heading's leading `# ` marker, only its content.
-        const from = Math.max(start, this._headingMarkerLen(leaf));
+        const from = Math.max(start, leaf.headingMarkerLength);
         if (end <= from)
             return null;
 
@@ -558,14 +558,6 @@ export class Muya {
             start: selection.anchor?.offset ?? from,
             end: selection.focus?.offset ?? end,
         };
-    }
-
-    /** Length of a heading content's leading `#{1,6}` + space marker, else 0. */
-    private _headingMarkerLen(leaf: Content): number {
-        if (leaf.parent?.blockName !== 'atx-heading')
-            return 0;
-
-        return /^ {0,3}#{1,6}(?:\s+|$)/.exec(leaf.text)?.[0].length ?? 0;
     }
 
     /**
@@ -778,7 +770,7 @@ export class Muya {
 
             replacements.set(oldLeaf, {
                 leaf: newLeaf,
-                oldMarkerLength: this._headingMarkerLen(oldLeaf),
+                oldMarkerLength: oldLeaf.headingMarkerLength,
                 newMarkerLength: targetHeadingLevel > 0 ? targetHeadingLevel + 1 : 0,
             });
         }

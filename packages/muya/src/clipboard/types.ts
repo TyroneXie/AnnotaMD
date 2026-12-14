@@ -1,7 +1,7 @@
-// Clipboard copy mode. Drives how `copyHandler` fills the `text/html` and
-// `text/plain` slots: `NORMAL` writes markdown source to text/plain, the
-// `COPY_AS_*` variants are toggled by the matching `copyAs*()` methods, and
-// `COPY_CODE_CONTENT` copies a code block's raw text verbatim.
+// Keep Markdown paragraph boundaries on internal paste without exposing the
+// extra separator lines to plain-text consumers.
+export const INTERNAL_MARKDOWN = 'application/x-annotamd-markdown';
+
 export enum CopyType {
     NORMAL = 'normal',
     COPY_AS_MARKDOWN = 'copyAsMarkdown',

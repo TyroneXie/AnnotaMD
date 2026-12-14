@@ -5,6 +5,7 @@ import type { Muya } from '../../muya';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Muya as MuyaClass } from '../../muya';
 import { SelectionCaretType, SelectionDirection } from '../../selection/types';
+import { CopyType } from '../types';
 
 // Cross-block copy with a leaf-block endpoint (heading / code-block):
 //  - an atx heading's `# ` marker rides along in the selected text and is
@@ -53,6 +54,45 @@ function stub(muya: Muya, ab: Content, ao: number, fb: Content, fo: number) {
         type: SelectionCaretType.RANGE,
     });
 }
+
+describe('normal cross-block copy for external editors', () => {
+    function copy(muya: Muya, type = CopyType.NORMAL) {
+        const page = muya.editor.scrollPage!;
+        const last = page.lastContentInDescendant()!;
+        stub(muya, page.firstContentInDescendant()!, 0, last, last.text.length);
+        const data = new DataTransfer();
+        muya.editor.clipboard.copyType = type;
+        muya.editor.clipboard.copyHandler(new ClipboardEvent('copy', { clipboardData: data }));
+        return data;
+    }
+
+    it('writes one line per paragraph without changing the Markdown copy command', () => {
+        const markdown = '大幅a\n\n大幅\n\n大\n';
+        const muya = bootMuya(markdown);
+        const data = copy(muya);
+        expect(data.getData('text/plain')).toBe('大幅a\n大幅\n大');
+        expect(data.getData('text/html')).toBe('');
+        expect(copy(muya, CopyType.COPY_AS_MARKDOWN).getData('text/plain')).toBe(markdown);
+    });
+
+    it('preserves soft breaks, explicit empty paragraphs and blank lines in code', () => {
+        const muya = bootMuya('first\nline\n\nempty\n\n```js\na\n\nb\n```\n\nlast\n');
+        muya.editor.scrollPage!.firstContentInDescendant()!.nextContentInContext()!.text = '';
+        expect(copy(muya).getData('text/plain')).toBe('first\nline\n\n```js\na\n\nb\n```\nlast');
+    });
+
+    it('keeps independent paragraphs when pasting the same clipboard back into Muya', async () => {
+        const markdown = 'one\n\ntwo\n\nthree\n';
+        const data = copy(bootMuya(markdown));
+        const target = bootMuya('');
+        const block = target.editor.scrollPage!.firstContentInDescendant()!;
+        block.setCursor(0, 0, true);
+        await target.editor.clipboard.pasteHandler(new ClipboardEvent('paste', { clipboardData: data }));
+        target.flush();
+        expect(target.getMarkdown()).toBe(markdown);
+        expect(target.editor.scrollPage!.length()).toBe(3);
+    });
+});
 
 describe('cross-block copy with an atx-heading endpoint', () => {
     it('keeps the whole heading (with marker) when selected from its start', () => {

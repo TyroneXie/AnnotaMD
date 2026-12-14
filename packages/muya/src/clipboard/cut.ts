@@ -346,7 +346,42 @@ function cutTableStructure(clipboard: Clipboard): boolean {
 
 type CutSelection = Pick<ISelection, 'anchor' | 'focus' | 'isSelectionInSameBlock' | 'direction'>;
 
-export function cutSelection(clipboard: Clipboard, selectionOverride?: CutSelection): void {
+function isTopLevelText(block: Content): boolean {
+    return !!block.parent?.isOutMostBlock
+        && ['paragraph', 'atx-heading', 'setext-heading'].includes(block.parent.blockName);
+}
+
+// Typing and pasting need the starting block as an insertion point. Only
+// explicit deletion can discard it when neither endpoint has text to merge.
+function deleteWholeBlocks(start: Content, from: number, end: Content, to: number): boolean {
+    if (!isTopLevelText(start) || !isTopLevelText(end) || from > start.headingMarkerLength)
+        return false;
+
+    const includeEnd = to === end.text.length;
+    if (!includeEnd && to > end.headingMarkerLength)
+        return false;
+
+    let next = includeEnd ? end.nextContentInContext() : end;
+    // A code fence's first leaf holds its hidden language, not the body.
+    if (next?.blockName === 'language-input')
+        next = next.nextContentInContext();
+    const cursor = next ?? start.previousContentInContext();
+    const stop = includeEnd ? end.parent!.next : end.parent;
+    let block: Nullable<TreeNode> = start.parent;
+    while (block && block !== stop) {
+        const sibling = block.next;
+        block.remove();
+        block = sibling;
+    }
+
+    if (cursor) {
+        const offset = next ? cursor.headingMarkerLength : cursor.text.length;
+        cursor.setCursor(offset, offset, true);
+    }
+    return true;
+}
+
+export function cutSelection(clipboard: Clipboard, selectionOverride?: CutSelection, action: 'cut' | 'delete' = 'cut'): void {
     // Cut a selected image: the copy half wrote its raw markdown; remove it here.
     const selectedImage = clipboard.selection.image;
     if (selectedImage) {
@@ -407,6 +442,11 @@ export function cutSelection(clipboard: Clipboard, selectionOverride?: CutSelect
     if (isSelectAll(clipboard, startBlock, startOffset, endBlock, endOffset)) {
         resetToEmptyParagraph(clipboard);
 
+        return;
+    }
+
+    if (action === 'delete' && deleteWholeBlocks(startBlock, startOffset, endBlock, endOffset)) {
+        resetIfEmpty(clipboard);
         return;
     }
 

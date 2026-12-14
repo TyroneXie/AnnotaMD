@@ -96,8 +96,11 @@ class Clipboard {
                 return;
             }
 
-            if (key === 'Backspace' || key === 'Delete')
+            if (key === 'Backspace' || key === 'Delete') {
                 event.preventDefault();
+                cutSelection(this, selection, 'delete');
+                return;
+            }
 
             this.cutHandler();
         };
