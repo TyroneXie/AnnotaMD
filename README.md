@@ -1,81 +1,88 @@
-<h1 align="center">AnnotaMD</h1>
+<h1 align="center">
+  <a href="https://tyronexie.github.io/AnnotaMD/"><img src="docs/assets/annotamd-hero.png" width="100%" alt="AnnotaMD — 像写飞书文档一样，写本地 Markdown。选中原文留评论，让 AI 按意见改稿。" /></a>
+</h1>
 
 <p align="center">
-  <strong>本地优先的所见即所得 Markdown 编辑器</strong><br/>
-  在同一份 Markdown 文档里写作、批注、画图，并用内置 Agent 审阅和修改正文。
+  <strong>AnnotaMD 是一款开源的本地 Markdown 编辑器。</strong><br>
+  快速打开已有的 .md，直接在正文里写作和批注。无需导入文件，也不必先配置 AI。
 </p>
 
 <p align="center">
-  <a href="https://github.com/TyroneXie/AnnotaMD/releases"><img src="https://img.shields.io/github/v/release/TyroneXie/AnnotaMD?style=flat-square&amp;label=Release&amp;color=1b9e6b" alt="GitHub Release" /></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/github/license/TyroneXie/AnnotaMD?style=flat-square&amp;label=License&amp;color=6b7a71" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/macOS-arm64%20%7C%20x64-000000?style=flat-square&amp;logo=apple&amp;logoColor=white" alt="macOS arm64 / x64" />
-  <img src="https://img.shields.io/badge/Windows-x64%20%7C%20arm64-0078D4?style=flat-square&amp;logo=windows&amp;logoColor=white" alt="Windows x64 / arm64" />
-  <img src="https://img.shields.io/badge/Linux-x64-FCC624?style=flat-square&amp;logo=linux&amp;logoColor=black" alt="Linux x64" />
+  <a href="https://github.com/TyroneXie/AnnotaMD/releases/latest"><strong>下载最新版</strong></a> ·
+  <a href="https://tyronexie.github.io/AnnotaMD/"><strong>官网互动演示</strong></a> ·
+  <a href="#跟着一条评论改完一篇稿">看审阅流程</a> ·
+  <a href="docs/assets/annotamd-readme-showcase.md">试用示例文档</a> ·
+  <a href="CHANGELOG.md">更新日志</a>
 </p>
 
 <p align="center">
-  <a href="#下载安装">下载安装</a> ·
-  <a href="#评论与审阅">评论与审阅</a> ·
-  <a href="#内置-pi-agent">内置 Agent</a> ·
-  <a href="#选区询问-ai">询问 AI</a> ·
-  <a href="#markdown-编辑与图表">Markdown 编辑与图表</a>
+  <a href="https://github.com/TyroneXie/AnnotaMD/releases/latest"><img src="https://img.shields.io/github/v/release/TyroneXie/AnnotaMD?label=Release&amp;color=245BE8" alt="最新稳定版本" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-08775B" alt="MIT 开源协议" /></a>
+  <br>macOS　/　Windows　/　Linux
 </p>
 
-![AnnotaMD 当前界面。左侧是 Agent 对话，中间是所见即所得的 Markdown、Mermaid 图和表格，右侧是与正文关联的评论。](docs/assets/annotamd-readme-showcase.png)
+## 为什么用 AnnotaMD？
 
-截图使用[演示 Markdown](docs/assets/annotamd-readme-showcase.md)和本地模拟模型服务。下文展示当前源码中的功能，安装包功能以对应版本的发布说明为准。
+- **不用搬家。** 打开电脑上的文件或整个项目目录就能写，不用先导入知识库。保存的仍是普通 `.md`，可以用 Git 比较改动，也能换个编辑器继续写。
+- **写的时候只看正文。** 像在飞书文档里一样，选中文字改格式，拖动表格列宽，从段落旁的块菜单插入图片、代码或待办。要检查原始标记，切到源码模式即可。
+- **长文档也能快速打开。** 在[一次表格密集文档的对比测试](docs/releases/release-notes-v2.10.1.md)中，含 51 张表格、1,513 个单元格的文档，打开阶段从约 **4.06 秒缩短至 0.43 秒**。这是该次优化前后的结果，不是应用冷启动时间；实际速度取决于设备和文档。
+- **评论留在原文旁，正文保持干净。** 点击评论就能回到对应段落，跨段落、跨列表也能选。评论与回复单独存放在本机，不会混进 Markdown 或 Git 差异里。
+
+## 跟着一条评论改完一篇稿
+
+假设你正在写[发布说明](docs/assets/annotamd-readme-showcase.md)。看到「核对安装和升级说明」时，你想起一个问题：已经安装旧版的人该怎么办？
+
+1. **选中这句话，留一条评论。** 写下「请把首次安装和旧版升级分开说明」。也可以给全文留意见，在同一条评论下回复，处理完再标记为已解决。
+2. **把审阅交给 AI。** 在侧栏输入「读完当前文档的评论，列出遗漏，不确定的地方先问我」。内置 Pi Agent 可以结合正文、原文引用和线程回复整理建议；切回这份文档时，还能继续上次的对话。
+3. **看过差异再决定。** 启用「请求批准」控制写入。让 AI 按确认过的建议修改文档，查看改动，保留或回退这一轮修改。
+
+![AnnotaMD 审阅界面：左边的 AI 整理修改建议，中间直接编辑 Markdown 表格和流程图，右边的评论指向原句。](docs/assets/annotamd-readme-showcase.png)
+
+<p align="center"><sub>左边问 AI，中间写正文，右边看评论。截图使用演示文档和模拟模型。</sub></p>
+
+只想问一句？选中文字，点 **询问 AI**。回答就在原文旁边。明确要求改写时，可以把结果应用到选区，之后也能撤销。
+
+![选区询问 AI：在「核对安装和升级说明」旁直接提问，不离开正文。](docs/assets/annotamd-readme-ask-ai.png)
+
+## 从随手记到技术文档
+
+| 你在做什么 | 可以这样用 |
+| --- | --- |
+| 读一份长方案 | 用大纲、章节折叠和自动标题编号定位段落，在多个文件夹中全文搜索。可用[跨文档标题链接、源码行号与返回阅读位置](docs/development/markdown-links.md)。 |
+| 整理项目进度 | 表头随滚动吸顶，单元格支持换行、图片和链接。粘贴图片后可直接缩放、对齐，设置保存目录。 |
+| 写技术设计 | 直接编辑代码块、数学公式和 Mermaid 图表。源码和图形可以并排看，也支持 PlantUML、Vega-Lite、脚注和 YAML Front Matter。 |
+| 专心写长文 | 自选字体、留白、主题和快捷键，切换专注或打字机模式。支持自动保存、外部文件变更重载和会话恢复。 |
+| 交付文稿 | 导出 PDF、HTML 或直接打印。安装 Pandoc 后还可以导入 Word、HTML 和 LaTeX。 |
 
 ## 下载安装
 
-从 [GitHub Releases](https://github.com/TyroneXie/AnnotaMD/releases) 下载对应平台的安装包。支持 macOS（Apple 芯片 / Intel）、Windows（x64 / arm64）和 Linux（x64）。macOS 首次打开时的提示和升级方式见[对应版本的发布说明](docs/releases/)。
+在 **[最新稳定版](https://github.com/TyroneXie/AnnotaMD/releases/latest)** 的 Assets 中，选择与你的电脑匹配的文件。首次安装提示和校验方法见同一页的发布说明。
 
-打开已有 Markdown 文件或文件夹，即可编辑、搜索和批注。要使用 AI，在「设置 → Agent」添加服务商、填写 API 密钥，并启用至少一个模型。可以从服务商获取模型列表后勾选需要的模型，也可以手动填写模型 ID。
-
-## 评论与审阅
-
-- **选区评论和全文评论**。划选文字后点工具栏里的评论按钮，或在评论栏添加对整篇文档的意见。选区可以跨段落和列表，评论会保留对应的原文引用。
-- **正文与卡片双向定位**。点带批注的文字或右侧卡片，可定位对应的另一端，也可在上一条和下一条评论之间跳转。长文档滚动时，评论随正文锚点移动，重叠的卡片会错开。
-- **线程回复与处理**。在同一条评论下继续讨论，查看原评论以及 Local、Agent 的历史回复。可在处理后将评论标记为已解决。评论和回复独立保存在本机 SQLite，Markdown 文件保留正文和图片引用。
-- **外部 Agent 接入**。可选的 AnnotaMD MCP 支持按文档列出评论、读取完整线程和添加回复。[外部接入说明](tools/annotamd-mcp/README.md)
-
-## 内置 Pi Agent
-
-从左侧活动栏打开 **AI 助手**。它适合跨多轮审阅整篇文档，例如「根据这篇文档的所有评论列出待修改项」，也可以继续要求按审阅意见修改正文。
-
-- **文档上下文**。内置 Pi 按当前文档读取全文、评论和完整回复，应用内部直接提供这些数据。划选后点击工具栏里的回形针「引用到 Agent」，可以把文字加入侧栏草稿，随下一条消息发送。
-- **模型与服务商**。支持 OpenAI 兼容接口和 Anthropic Messages，可选择 DeepSeek、OpenAI、Claude、Gemini、Ollama 等预设或填写自定义地址。侧栏可切换已启用的模型，并选择模型支持的思考强度。
-- **对话与执行过程**。支持流式回复、常用文档任务、文本附件、新建和搜索历史会话。可以查看工具执行过程、复制回复、停止运行或重试。
-- **修改审阅**。使用「请求批准」控制文档写入，查看改动差异，并选择保留或回退本轮文档修改。
-
-Pi 随应用安装并在后台运行。使用 AI 时，任务所需的上下文会发送到所配置的模型服务。
-
-## 选区询问 AI
-
-划选正文，点击浮动工具栏上的 **询问 AI**，直接在选区旁输入问题或改写要求。
-
-每次询问独立使用选中文字、前后文和位置作为上下文。问答结果会显示在浮层内，明确要求改写时可将结果应用到对应选区，并通过编辑器撤销。
-
-![选区询问 AI 浮层，显示所选原文、问题和回答。](docs/assets/annotamd-readme-ask-ai.png)
-
-## Markdown 编辑与图表
-
-| 功能 | 可以做什么 |
+| 系统 | 下载哪个文件 |
 | --- | --- |
-| **所见即所得和源码模式** | 直接编辑渲染后的标题、列表、引用和表格。通过「视图 → 源码模式」编辑原始 Markdown，使用连续行号、查找和替换。 |
-| **块编辑与文字格式** | 用块菜单、快捷插入和选区工具栏调整段落、标题、代码块、引用、待办和高亮块。支持加粗、斜体、下划线、删除线、链接和文字颜色，可将块内容复制为 Markdown 或纯文本。 |
-| **标题与长文档导航** | 支持 H1–H6 自动层级编号、继续或重设编号、章节折叠和大纲定位。 |
-| **表格** | 增删行列、设置对齐、拖动列宽、横向滚动和吸顶表头。单元格支持换行、图片、链接及常用格式。 |
-| **图片与链接** | 支持拖放和粘贴图片、四角缩放、对齐、复制、下载和行内图片，可设置图片保存目录或上传方式。粘贴独立 URL 可切换原始链接与网页标题，普通行内链接可直接编辑。 |
-| **代码、公式与 HTML** | 代码块支持语言选择、语法高亮、行号、换行和复制。支持数学公式、脚注、Emoji、YAML Front Matter 和 HTML 块预览。 |
-| **Mermaid 与其他图表** | 文档内渲染 Mermaid，支持图表、源码与并排视图，并可全屏查看和缩放。也支持 Vega-Lite、PlantUML、Flowchart.js 和 Sequence Diagram。 |
+| macOS | Apple 芯片选 `mac-arm64`，Intel 选 `mac-x64`。手动安装用 `.dmg`，应用内更新使用 `.zip`。 |
+| Windows | 大多数电脑选 `win-x64`，ARM 设备选 `win-arm64`。下载安装请选 `-setup.exe`。 |
+| Linux x64 | Ubuntu / Debian 选 `.deb`，Fedora 选 `.rpm`，也可使用 `.AppImage`。 |
 
-## 桌面工作流
+打开文件即可写作和评论，**不需要配置 AI**。功能以所安装版本的发布说明为准。
 
-- **多文件与多工作区**。同时打开多个文件夹和文档标签页，在文件树、大纲和文件夹全文搜索之间切换。文件树可按名称、创建时间或修改时间排序。
-- **保存与外部变更**。支持自动保存、磁盘文件变更自动重载和会话恢复。正文可继续用其他 Markdown 工具编辑。
-- **导入、导出与打印**。安装 Pandoc 后可导入 Word、HTML、LaTeX 等文档。支持导出 HTML、PDF，以及直接打印。
-- **可调的阅读与编辑界面**。支持浅色和深色主题、自定义主题、图标主题、多语言、字体与留白设置、可配置的快捷键、专注模式和打字机模式。
-- **应用内更新**。支持检查更新，macOS 可在应用内下载并重启安装更新。
+<details>
+<summary><strong>如何启用 AI？能用自己的模型吗？</strong></summary>
+
+进入「设置 → Agent」，添加服务商，按需填写 API 密钥，从列表启用模型或手动填写模型 ID。内置 Pi 无需另装。支持 OpenAI 兼容接口和 Anthropic Messages，可选 DeepSeek、OpenAI、Claude、Gemini、Ollama 等预设，也可填写自定义地址。
+
+侧栏支持引用选区、附加文本、查看工具执行过程、停止或重试。要让 Codex 或 Claude Code 等外部工具读取和回复评论，参见 [MCP 接入说明](tools/annotamd-mcp/README.md)。
+
+</details>
+
+<details>
+<summary><strong>把 Markdown 发给别人，评论会跟过去吗？</strong></summary>
+
+不会。评论和回复保存在本机的 SQLite 数据库中，不写进 `.md`。这里的飞书式体验指编辑和评论交互，不代表多人实时同步。
+
+使用 AI 时，任务所需的选区、上下文、正文或评论会发送给你配置的模型服务。处理敏感文档前，请确认服务地址和数据使用规则。
+
+</details>
 
 ## 开发
 
@@ -106,7 +113,7 @@ pnpm build
 | [`packages/desktop/`](packages/desktop/) | Electron 桌面应用、评论存储、Pi 集成 |
 | [`packages/muya/`](packages/muya/) | Muya 所见即所得编辑器 |
 | [`tools/annotamd-mcp/`](tools/annotamd-mcp/) | 可选的外部 Agent 评论接入 |
-| [`docs/`](docs/) | 开发资料、演示文档和发布说明 |
+| [`docs/`](docs/) | [官网源码](docs/index.html)、开发资料、演示文档和发布说明 |
 | [`scripts/`](scripts/) | 验证与构建脚本 |
 
 ## 致谢与许可
