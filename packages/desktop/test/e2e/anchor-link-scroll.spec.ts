@@ -2,32 +2,8 @@ import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { launchWithMarkdown, expectNoRendererErrors } from './helpers'
 
-// ---------------------------------------------------------------------------
-// Coverage backfill (checklist item 236). The store-level
-// githubSlug -> stableSlug lookup is unit-covered in
-// packages/desktop/test/unit/specs/editor-store-anchor.spec.ts
-// (FORMAT_LINK_CLICK), but nothing proves the real click -> scroll round-trip
-// in a live editor window.
-//
-// Mechanism under test:
-//   1. The engine renders `[go](#my-section)` as `span.mu-inline-rule.mu-link`
-//      with the href on the DOM `props.href` (no attribute) — see
-//      packages/muya/src/inlineRenderer/renderer/link.ts.
-//   2. A Cmd/Ctrl-click on that wrapper makes
-//      packages/muya/src/editor/linkMouseEvents.ts emit `format-click`
-//      ({ formatType: 'link', data: { href } }).
-//   3. editor.vue's `format-click` handler (gated on the same modifier) calls
-//      editorStore.FORMAT_LINK_CLICK, which strips the leading '#', finds the
-//      listToc entry whose githubSlug === 'my-section', and emits the bus event
-//      `scroll-to-header` with that entry's stable slug.
-//   4. editor.vue scrollToHeader resolves the heading by document-order index
-//      (resolveTocHeadingElement) and animatedScrollTo's the `.editor-component`
-//      scroll container to it.
-//
-// The slugs are NOT stamped onto the heading DOM, so this is the only path that
-// proves the index-based resolution works end-to-end in a real window.
-// ---------------------------------------------------------------------------
-
+// The portable slug is not stamped on the heading DOM. Exercise the rendered
+// wrapper, TOC lookup and actual scroll position together for both click modes.
 const LINK_WRAPPER = 'span.mu-link'
 
 // Many filler paragraphs so the document overflows the viewport and the target
@@ -49,10 +25,6 @@ const scrollTop = (page: Page): Promise<number> =>
     return el ? el.scrollTop : -1
   })
 
-// Dispatch a real bubbling Cmd/Ctrl-click on the rendered anchor wrapper so the
-// engine's domNode click listener runs the full format-click pipeline. Both
-// modifier flags are set so the same event satisfies the macOS (metaKey) and
-// non-macOS (ctrlKey) branches of editor.vue's `ctrlOrMeta` check.
 const modifierClickLink = async(page: Page): Promise<boolean> =>
   page.evaluate((selector) => {
     const el = document.querySelector(selector) as HTMLElement | null
@@ -119,14 +91,8 @@ test.describe('In-document anchor link click scrolls the editor (item 236)', () 
     const clicked = await modifierClickLink(page)
     expect(clicked).toBe(true)
 
-    // animatedScrollTo runs over ~300ms; poll until the container has scrolled a
-    // meaningful distance toward the off-screen heading.
-    await expect.poll(() => scrollTop(page), { timeout: 8000 }).toBeGreaterThan(100)
-
-    // Settle to the final position, then assert the heading is parked near the
-    // top of the viewport (STANDAR_Y = 320 offset), proving the jump landed on
-    // the right element and not at some arbitrary scroll offset.
-    await page.waitForTimeout(500)
+    await expect(page.locator('.mu-container > h2')).toBeInViewport()
+    await expect.poll(() => scrollTop(page)).toBeGreaterThan(100)
     const headingTop = await page.evaluate(() => {
       const heading = document.querySelector('.mu-container > h2')
       return heading ? heading.getBoundingClientRect().top : null
@@ -138,28 +104,12 @@ test.describe('In-document anchor link click scrolls the editor (item 236)', () 
     await expectNoRendererErrors(app)
   })
 
-  test('a plain (no-modifier) click on the link does NOT scroll', async() => {
-    // Reset to the top.
-    await page.evaluate(() => {
-      const el = document.querySelector('.editor-component') as HTMLElement | null
-      if (el) el.scrollTop = 0
-    })
+  test('a plain click follows the rendered link (v2.6.0)', async() => {
+    await page.locator('.editor-component').evaluate(el => { el.scrollTop = 0 })
     await expect.poll(() => scrollTop(page)).toBe(0)
-
-    // A plain click only places the caret (linkMouseEvents.ts gates the
-    // format-click emission on the modifier), so no scroll-to-header fires.
-    const clicked = await page.evaluate((selector) => {
-      const el = document.querySelector(selector) as HTMLElement | null
-      if (!el) return false
-      el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-      return true
-    }, LINK_WRAPPER)
-    expect(clicked).toBe(true)
-
-    // Give any (incorrect) scroll animation time to start; it must not.
-    await page.waitForTimeout(600)
-    expect(await scrollTop(page)).toBe(0)
-
+    await page.locator(LINK_WRAPPER).click()
+    await expect(page.locator('.mu-container > h2')).toBeInViewport()
+    await expect.poll(() => scrollTop(page)).toBeGreaterThan(100)
     await expectNoRendererErrors(app)
   })
 })

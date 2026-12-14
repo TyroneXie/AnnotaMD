@@ -60,6 +60,7 @@ function makeFakeMuya(): { muya: Muya; domNode: HTMLElement } {
 }
 
 interface ILinkToolsTestOptions {
+    linkDetails?: (href: string) => { preview: string; suggestions: { value: string; label: string }[] };
     jumpClick?: (linkInfo: unknown) => void;
 }
 
@@ -178,6 +179,25 @@ describe('linkTools hover lifecycle', () => {
 });
 
 describe('linkTools.selectItem — edit and unlink', () => {
+    it('previews the heading as text and suggests portable fragments in the address field', () => {
+        const { tools } = bootLinkTools({
+            linkDetails: () => ({
+                preview: '<b>标题</b>',
+                suggestions: [{ value: 'file.md#标题-1', label: '标题' }],
+            }),
+        });
+        tools._linkInfo = { href: 'file.md#标题', text: 'jump' };
+        tools.render();
+        const address = tools.container!.querySelector('.link-address-text')!;
+        expect(address.textContent).toContain('<b>标题</b>');
+        expect(address.querySelector('b')).toBeNull();
+        tools.selectItem(makeFakeEvent(), { type: 'edit', icon: '' });
+        const input = tools.container!.querySelector<HTMLInputElement>('.link-href-input')!;
+        input.value = 'file.md#';
+        input.dispatchEvent(new Event('input'));
+        expect(tools.container!.querySelector('datalist option')?.getAttribute('value')).toBe('file.md#标题-1');
+    });
+
     it('unlink: routes to block.unlink with { range, text } from linkInfo', () => {
         const { tools } = bootLinkTools();
         const blockUnlink = vi.fn();

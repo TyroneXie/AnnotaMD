@@ -7,6 +7,7 @@
 
 <script setup lang="ts">
 import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import type { RevealLink } from '@/util/documentLinks'
 import { useEditorStore } from '@/store/editor'
 import { usePreferencesStore } from '@/store/preferences'
 import { findMarkdownHeadingLine, scrollSourceEditorToLine } from '@/util/sourceModeToc'
@@ -321,6 +322,22 @@ const handleScrollToHeader = (slug: unknown) => {
   scrollSourceEditorToLine(editor.value, line, sourceCodeContainer.value)
 }
 
+const revealSourceLink = (payload: unknown) => {
+  const { id, position, location } = payload as RevealLink
+  const cm = editor.value
+  const container = sourceCodeContainer.value
+  if (!cm || !container || id !== tabId.value) return
+  if (position) {
+    container.scrollTop = position.top
+  } else if (location && 'line' in location) {
+    const { line, endLine, column = 1 } = location
+    const start = { line: line - 1, ch: column - 1 }
+    const end = endLine === line ? start : { line: endLine - 1, ch: cm.getLine(endLine - 1).length }
+    cm.setSelection(start, end, { scroll: false })
+    container.scrollTop = cm.heightAtLine(start.line, 'local')
+  }
+}
+
 onMounted(() => {
   document.body.classList.add('annotamd-source-code-mode')
   if (!currentTab.value) return
@@ -359,6 +376,7 @@ onMounted(() => {
   bus.on('redo', handleRedo)
   bus.on('image-action', handleImageAction)
   bus.on('scroll-to-header', handleScrollToHeader)
+  bus.on('reveal-source-link', revealSourceLink)
 
   // For some reason, code mirror does not seem to play well with Vue's refs if we reference editor.value directly.
   // See https://github.com/codemirror/codemirror5/issues/6886 - hence, we need to use a local variable first.
@@ -400,6 +418,7 @@ onBeforeUnmount(() => {
   bus.off('redo', handleRedo)
   bus.off('image-action', handleImageAction)
   bus.off('scroll-to-header', handleScrollToHeader)
+  bus.off('reveal-source-link', revealSourceLink)
 
   const { cursor, markdown: newMarkdown } = getMarkdownAndCursor(editor.value)
   bus.emit('file-changed', {

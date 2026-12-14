@@ -1378,6 +1378,13 @@
   },
   "store": {
     "editor": {
+      "linkMissing": "File not found. Check the link path.",
+      "linkAccess": "Cannot access this link target.",
+      "linkInvalid": "Invalid link or line range.",
+      "linkAnchorMissing": "Heading or anchor not found in this document.",
+      "linkExternalPosition": "File opened externally. Positioning is not supported.",
+      "linkNoHeading": "No matching heading",
+      "linkCopyRelative": "Copy link relative to the previous document",
       "anchorLinkCopied": "Anchor link copied",
       "tabNotFound": "Tab not found",
       "tocItemNotFound": "Table of contents {key} not found",

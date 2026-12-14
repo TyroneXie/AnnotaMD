@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.25.0 - 2026-12-14
+
+### Added
+
+- Return to a previous reading position or go forward with Command+Option+Left/Right on macOS or Alt+Left/Right on other platforms.
+- Shift-click a heading's link icon to copy a path relative to the previous document. The link editor suggests headings and shows previews for documents already viewed in this window.
+- Follow `#L123`, `#L123-L130` and `file.md:123` links in source mode.
+
+### Fixed
+
+- Follow links from tables and paragraphs to headings in other Markdown files, including paths containing spaces or encoded number signs. Open tabs keep their unsaved changes.
+- Chinese, inline-code and repeated headings now have distinct, portable anchors. Missing files and missing headings have separate messages.
+
 ## 2.24.1 - 2026-12-14
 
 ### Fixed

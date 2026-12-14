@@ -1,3 +1,6 @@
+import { nextTick } from 'vue'
+import { parseMarkdownLink, type LinkLocation } from '@shared/markdownLink'
+import { linkPath, portableLink, type ReadingPosition } from '../util/documentLinks'
 import { getRootFolderFromState, adjustTrailingNewlines, createApplicationMenuState, createSelectionFormatState, createBufferedEditorState } from './editorStateHelpers'
 export { createSelectionFormatState } from './editorStateHelpers'
 import equal from 'deep-equal'
@@ -29,6 +32,7 @@ import type {
   IFileState,
   FileNotification,
   LineEnding,
+  LinkNavigation,
   MarkdownDocument,
   PageOptions,
   TabOptions
@@ -147,6 +151,9 @@ export interface ProjectStoreLike {
 // ----------------------------------------------------------------------------
 
 export interface EditorState {
+  pendingLinkId: string | null
+  linkBack: ReadingPosition[]
+  linkForward: ReadingPosition[]
   currentFile: IFileState | null
   tabs: IFileState[]
   tabIdToIndex: Record<string, number>
@@ -169,6 +176,9 @@ const clearMissingOnDiskState = (tab: IFileState): void => {
 
 export const useEditorStore = defineStore('editor', {
   state: (): EditorState => ({
+    pendingLinkId: null,
+    linkBack: [],
+    linkForward: [],
     currentFile: null,
     tabs: [],
     tabIdToIndex: {},
@@ -250,11 +260,17 @@ export const useEditorStore = defineStore('editor', {
      * Copies the specified heading's github-slug to the clipboard.
      * @param key The heading-id to copy.
      */
-    copyGithubSlug(key: string): void {
+    copyGithubSlug(key: string, sourcePath?: string): void {
       const item = this.listToc.find((i) => i.slug === key)
 
-      if (item) {
-        window.electron.clipboard.writeText(`#${item.githubSlug}`)
+      if (item?.githubSlug) {
+        const target = this.currentFile?.pathname ?? ''
+        const link = portableLink(sourcePath ?? '', target, item.githubSlug)
+        if (!link || (sourcePath !== undefined && (!sourcePath || !target))) {
+          notice.notify({ title: t('store.editor.linkInvalid'), type: 'warning' })
+          return
+        }
+        window.electron.clipboard.writeText(link)
         notice.notify({
           title: t('store.editor.anchorLinkCopied'),
           type: 'primary',
@@ -425,32 +441,87 @@ export const useEditorStore = defineStore('editor', {
       debouncedSendBufferedState()
     },
 
-    FORMAT_LINK_CLICK({ data, dirname }: FormatLinkClickPayload): void {
-      // Check if the link starts with a #, that is a local anchor link.
-      if (data.href && data.href[0] === '#') {
-        const anchorSlug = data.href.substring(1)
-        if (!anchorSlug) return
+    readingPosition(): ReadingPosition | undefined {
+      const file = this.currentFile
+      if (!file) return
+      const source = usePreferencesStore().sourceCode
+      const container = document.querySelector(source ? '.source-code' : '.editor-component')
+      return { id: file.id, top: container?.scrollTop ?? file.scrollTop, source }
+    },
 
-        // Find the block with the anchor slug from the TOC
-        for (const item of this.listToc) {
-          if (item.githubSlug === anchorSlug) {
-            // Scroll to the corresponding element that matches this github-slug
-            bus.emit('scroll-to-header', item.slug)
-            return
-          }
+    followLink(activate?: () => void, location?: LinkLocation): void {
+      const origin = this.readingPosition()
+      this.pendingLinkId = null
+      activate?.()
+      const id = this.currentFile?.id
+      if (!id || (id === origin?.id && !location)) return
+      if (origin) {
+        this.linkBack.push(origin)
+        if (this.linkBack.length > 100) this.linkBack.shift()
+        this.linkForward = []
+      }
+      // Both file-loaded and file-changed synchronously rebuild Muya's block
+      // tree and TOC. Same-tab jumps have no load event, so flush live edits.
+      if (location) {
+        if (id === origin?.id) this.flushActiveEditor()
+        bus.emit('reveal-document-link', { id, location })
+      }
+    },
+
+    async travelLinkHistory(forward: boolean): Promise<void> {
+      const stack = forward ? this.linkForward : this.linkBack
+      while (stack.length) {
+        const position = stack.pop()
+        if (!position) return
+        const tab = this.tabs.find(file => file.id === position.id)
+        if (!tab) continue
+        const origin = this.readingPosition()
+        if (!origin) return
+        this.pendingLinkId = null
+        const destination = forward ? this.linkBack : this.linkForward
+        destination.push(origin)
+        if (origin.source && !position.source) {
+          // CodeMirror commits its selection and text to the outgoing tab on unmount.
+          bus.emit('view:toggle-view-entry', 'sourceCode')
+          await nextTick()
+          if (this.currentFile?.id !== origin.id) return
         }
-
-        // Fall back to a non-heading target: a custom `<a id="...">` (or any
-        // element with a matching id) rendered in the document.
-        const anchorElement = document.getElementById(anchorSlug)
-        if (anchorElement) {
-          bus.emit('scroll-to-anchor-element', anchorElement)
-        }
-
+        this.UPDATE_CURRENT_FILE(tab)
+        bus.emit('reveal-document-link', { id: tab.id, position })
         return
       }
+    },
 
-      window.electron.ipcRenderer.send('annotamd::format-link-click', { data, dirname })
+    FORMAT_LINK_CLICK({ data, dirname }: FormatLinkClickPayload): void {
+      this.pendingLinkId = null
+      const { href } = data
+      if (!href || href === '#') return
+      const link = parseMarkdownLink(href)
+      if (link.kind === 'invalid') {
+        notice.notify({ title: t('store.editor.linkInvalid'), type: 'warning' })
+        return
+      }
+      if (link.kind === 'external') {
+        window.electron.ipcRenderer.send('annotamd::format-link-click', { data: { href }, dirname })
+        return
+      }
+      if (!link.pathname) {
+        this.followLink(undefined, link.location)
+        return
+      }
+      const target = linkPath(dirname, link.pathname)
+      const tab = this.tabs.find(file => window.fileUtils.isSamePathSync(file.pathname, target))
+      if (tab) {
+        this.followLink(() => this.UPDATE_CURRENT_FILE(tab), link.location)
+        return
+      }
+      const requestId = getUniqueId()
+      this.pendingLinkId = requestId
+      window.electron.ipcRenderer.send('annotamd::format-link-click', { data: { href }, dirname, requestId })
+    },
+
+    acceptLink(navigation: LinkNavigation, activate: () => void): void {
+      if (this.pendingLinkId === navigation.requestId) this.followLink(activate, navigation.location)
     },
 
     LISTEN_SCREEN_SHOT(): void {
@@ -990,8 +1061,14 @@ export const useEditorStore = defineStore('editor', {
         'annotamd::open-new-tab',
         (_, markdownDocument, options = {}, selected = true) => {
           if (markdownDocument) {
-            // Create tab with content.
-            this.NEW_TAB_WITH_CONTENT({ markdownDocument, options, selected })
+            const { navigation, ...tabOptions } = options
+            const activate = () => this.NEW_TAB_WITH_CONTENT({ markdownDocument, options: tabOptions, selected })
+            if (!navigation) activate()
+            else if (navigation.requestId === this.pendingLinkId) this.acceptLink(navigation, activate)
+            else if (markdownDocument.pathname && !this.tabs.some(tab => tab.pathname === markdownDocument.pathname)) {
+              // Release the watcher registered by _doOpenTab for an obsolete load.
+              window.electron.ipcRenderer.send('annotamd::window-tab-closed', markdownDocument.pathname)
+            }
           } else {
             // Fallback: create a blank tab and always select it
             this.NEW_UNTITLED_TAB({})
@@ -1052,8 +1129,10 @@ export const useEditorStore = defineStore('editor', {
       window.electron.ipcRenderer.on('annotamd::switch-tab-by-index', (_, index) => {
         this.SWITCH_TAB_BY_INDEX(index)
       })
-      window.electron.ipcRenderer.on('annotamd::switch-tab-by-file_path', (_, filePath) => {
-        this.SWITCH_TAB_BY_FILEPATH(filePath)
+      window.electron.ipcRenderer.on('annotamd::switch-tab-by-file_path', (_, filePath, navigation) => {
+        const activate = () => this.SWITCH_TAB_BY_FILEPATH(filePath)
+        if (navigation) this.acceptLink(navigation, activate)
+        else activate()
       })
     },
 

@@ -1,3 +1,5 @@
+import type { LinkNavigation } from '@shared/types/files'
+import { t } from '../i18n'
 import path from 'path'
 import { grantFileAccess } from '../security/fileAccess'
 import { BrowserWindow, dialog, ipcMain } from 'electron'
@@ -58,6 +60,7 @@ class EditorWindow extends BaseWindow {
   // used to find the best window to open new files in.
   private _openedRootDirectories: string[]
   private _openedFiles: string[] | null
+  private _latestLink?: string
 
   public bufferStoreInfo: BufferStoreInfo | null
 
@@ -347,9 +350,11 @@ class EditorWindow extends BaseWindow {
       preferences.getAll()
 
     for (const { filePath, options, selected } of fileList) {
+      const navigation = options.navigation as LinkNavigation | undefined
+      if (navigation) this._latestLink = navigation.requestId
       if (this._openedFiles!.includes(filePath)) {
         // File is already opened - avoid opening it again so we dont have duplicate watchers
-        browserWindow!.webContents.send('annotamd::switch-tab-by-file_path', filePath)
+        browserWindow?.webContents.send('annotamd::switch-tab-by-file_path', filePath, navigation)
         continue
       }
       loadMarkdownFile(
@@ -360,6 +365,13 @@ class EditorWindow extends BaseWindow {
         autoNormalizeLineEndings
       )
         .then((rawDocument) => {
+          if (!this._openedFiles || !browserWindow || browserWindow.isDestroyed()) return
+          if (navigation && navigation.requestId !== this._latestLink) return
+          // A second click can finish loading this path before the first one.
+          if (this._openedFiles.includes(filePath)) {
+            browserWindow?.webContents.send('annotamd::switch-tab-by-file_path', filePath, navigation)
+            return
+          }
           if (this.lifecycle === WindowLifecycle.READY) {
             this._doOpenTab(rawDocument, options, selected)
           } else {
@@ -367,12 +379,13 @@ class EditorWindow extends BaseWindow {
           }
         })
         .catch((err: Error) => {
+          if (browserWindow?.isDestroyed() || (navigation && navigation.requestId !== this._latestLink)) return
           const { message, stack } = err
           log.error(`[ERROR] Cannot open file or directory: ${message}\n\n${stack}`)
           browserWindow!.webContents.send('annotamd::show-notification', {
-            title: 'Cannot open tab',
+            title: options.navigation ? t('store.editor.linkAccess') : 'Cannot open tab',
             type: 'error',
-            message: err.message
+            message: options.navigation ? '' : err.message
           })
         })
     }

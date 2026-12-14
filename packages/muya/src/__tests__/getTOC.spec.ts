@@ -16,11 +16,7 @@ import { Muya } from '../muya';
 //    the anchor id the HTML export injects from `heading.textContent`.
 //  - Slug is a stable per-block identifier (so `getTOC()` returns the
 //    same slug across multiple invocations on the same document); duplicate
-//    headings keep distinct slugs but share `githubSlug`. The pre-migration implementation
-//    fix didn't dedupe and we don't either — that is the caller's call.
-//  - `generateGithubSlug` mirrors pre-migration implementation url.js literally: ASCII `\w`
-//    only, so CJK / emoji collapse to hyphens. Future Unicode-aware
-//    slugging is a separate change.
+//    headings have unique portable fragments as well as distinct block ids.
 
 const bootedHosts: HTMLElement[] = [];
 let originalVersion: string | undefined;
@@ -53,6 +49,26 @@ function bootMuya(markdown: string): Muya {
 }
 
 describe('muya.getTOC()', () => {
+    it('passes local destinations through a rendered table click without opening a browser URL', () => {
+        const href = '../中文%20%23.md#标题--一';
+        const file = 'file:///tmp/demo.md#中文';
+        const muya = bootMuya(`| Jump |\n| --- |\n| [6.6](${href}) |\n| [local](${file}) |\n| [line](note.md:123) |`);
+        const clicks: string[] = [];
+        muya.on('format-click', ({ data }: { data: { href: string } }) => clicks.push(data.href));
+        for (const link of muya.domNode.querySelectorAll('td .mu-link')) {
+            link.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true, metaKey: true }));
+        }
+        expect(clicks).toEqual([href, file, 'note.md:123']);
+    });
+
+    it('keeps named targets inert and never parses an id as a vnode selector', () => {
+        const muya = bootMuya('<a name="part-2">Anchor</a>\n\n<span id="a.b">Text</span>');
+        const named = muya.domNode.querySelector('[data-mu-anchor-name="part-2"]');
+        expect(named).not.toBeNull();
+        expect(named!.hasAttribute('name')).toBe(false);
+        expect(muya.domNode.querySelector('[id="a.b"]')).not.toBeNull();
+    });
+
     it('returns [] for an empty document', () => {
         const muya = bootMuya('');
         expect(muya.getTOC()).toEqual([]);
@@ -134,26 +150,22 @@ describe('muya.getTOC()', () => {
         expect(toc[0].content).toBe('Tabbed heading');
     });
 
-    it('githubSlug strips non-ASCII letters and emoji and collapses whitespace', () => {
-        // pre-migration implementation url.js literal behavior: `[^\w\s-]/g` removes CJK and
-        // emoji because JS `\w` is ASCII-only without the `/u` flag.
-        // Future Unicode-aware slugging would be a separate change; this
-        // test locks the pre-migration implementation-faithful output in place.
-        const md = `# 你好 World 🎉\n\n# API & Usage Examples!`;
-        const muya = bootMuya(md);
-        const toc = muya.getTOC();
-        expect(toc[0].githubSlug).toBe('-world-');
-        expect(toc[1].githubSlug).toBe('api-usage-examples');
+    it('keeps Unicode and repeated separators in visible heading text', () => {
+        const muya = bootMuya('# 你好 World 🎉\n\n# API & Usage Examples!\n\n## 纯中文\n\n## `foo.bar` -- 中文');
+        expect(muya.getTOC().map(item => item.githubSlug)).toEqual([
+            '你好-world-',
+            'api--usage-examples',
+            '纯中文',
+            'foobar----中文',
+        ]);
     });
 
-    it('duplicate headings share githubSlug but get distinct stable slugs', () => {
-        const md = `## Foo\n\n## Foo`;
-        const muya = bootMuya(md);
+    it('reserves suffixes in document order, including literal suffixes', () => {
+        const muya = bootMuya('# 示例\n\n# 示例-1\n\n# 示例\n\n# 示例-1\n\n# 示例');
         const toc = muya.getTOC();
-        expect(toc).toHaveLength(2);
-        expect(toc[0].githubSlug).toBe('foo');
-        expect(toc[1].githubSlug).toBe('foo');
-        expect(toc[0].slug).not.toBe(toc[1].slug);
+        expect(toc.map(item => item.githubSlug)).toEqual(['示例', '示例-1', '示例-2', '示例-1-1', '示例-3']);
+        expect(toc[0].slug).not.toBe(toc[2].slug);
+        expect(muya.getTOC()).toEqual(toc);
     });
 
     it('returns the same `slug` across repeated getTOC() calls on the same document', () => {

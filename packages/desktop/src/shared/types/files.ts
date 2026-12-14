@@ -1,3 +1,4 @@
+import type { LinkLocation } from '../markdownLink'
 // Core file/tab/document shapes shared between main and renderer.
 //
 // Concrete fields are populated as call-sites convert to TS in subsequent
@@ -112,7 +113,13 @@ export interface FileChangeDetail {
   [key: string]: unknown
 }
 
+export interface LinkNavigation {
+  requestId: string
+  location?: LinkLocation
+}
+
 export interface TabOptions {
+  navigation?: LinkNavigation
   selected?: boolean
   [key: string]: unknown
 }

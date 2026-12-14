@@ -428,6 +428,9 @@ importers:
       github-markdown-css:
         specifier: ^5.9.0
         version: 5.9.0
+      github-slugger:
+        specifier: ^2.0.0
+        version: 2.0.0
       html-tags:
         specifier: ^5.1.0
         version: 5.1.0

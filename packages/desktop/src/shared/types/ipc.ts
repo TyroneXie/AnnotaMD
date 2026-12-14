@@ -28,6 +28,7 @@ import type {
 } from './piProvider'
 import type {
   MarkdownDocument,
+  LinkNavigation,
   TabOptions,
   BootstrapEditorConfig,
   PageOptions,
@@ -284,7 +285,7 @@ export interface IpcSendChannels {
   'annotamd::cmd-open-folder': []
   'annotamd::cmd-toggle-autosave': []
   'annotamd::editor-selection-changed': [windowId: number, state: unknown]
-  'annotamd::format-link-click': [payload: { data: unknown; dirname: string }]
+  'annotamd::format-link-click': [payload: { data: { href: string }; dirname: string; requestId?: string }]
   'annotamd::get-current-language': []
   'annotamd::handle-renderer-error': [error: unknown]
   'annotamd::keybinding-debug-dump-keyboard-info': []
@@ -438,7 +439,7 @@ export interface IpcMainEventChannels {
   'annotamd::show-notification': [payload: unknown]
   'annotamd::spelling-replace-misspelling': [payload: unknown]
   'annotamd::spelling-show-switch-language': []
-  'annotamd::switch-tab-by-file_path': [filePath: string]
+  'annotamd::switch-tab-by-file_path': [filePath: string, navigation?: LinkNavigation]
   'annotamd::switch-tab-by-index': [index: number]
   'annotamd::tab-save-failure': [tabId: string, message: string]
   'annotamd::tab-saved': [tabId: string]

@@ -7,7 +7,7 @@ const mode = process.argv[2] ?? 'quick'
 const pack = process.argv[3] ?? 'smoke'
 
 if (!['quick', 'feature'].includes(mode)) {
-  console.error('Usage: node scripts/verifyAnnotaMD.mjs <quick|feature> [smoke|menu|table|comments|agent]')
+  console.error('Usage: node scripts/verifyAnnotaMD.mjs <quick|feature> [smoke|menu|table|comments|agent|editor|headings]')
   process.exit(2)
 }
 
@@ -123,10 +123,26 @@ const testPacks = {
       'test/unit/specs/annotamd-i18n.spec.ts'
     ]
   },
+  headings: {
+    cwd: path.join(root, 'packages/muya'),
+    command: path.join(root, 'packages/muya/node_modules/.bin/vitest'),
+    files: [
+      'src/__tests__/getTOC.spec.ts',
+      'src/__tests__/parityHeadingCopyLink.spec.ts',
+      'src/ui/linkTools/__tests__',
+      'src/state/__tests__/parityExportHtml.spec.ts'
+    ]
+  },
   editor: {
     cwd: path.join(root, 'packages/desktop'),
     command: path.join(root, 'packages/desktop/node_modules/.bin/vitest'),
     files: [
+      'test/unit/specs/markdown-link.spec.ts',
+      'test/unit/specs/markdown-link-main.spec.ts',
+      'test/unit/specs/editor-store-anchor.spec.ts',
+      'test/unit/specs/toc-navigation.spec.ts',
+      'test/unit/specs/strip-line-suffix.spec.ts',
+      'test/unit/specs/dangerous-executable-file.spec.ts',
       'test/unit/specs/annotamd-code-block-controls.spec.ts',
       'test/unit/specs/annotamd-blockquote-style.spec.ts',
       'test/unit/specs/appearance-preferences.spec.ts',

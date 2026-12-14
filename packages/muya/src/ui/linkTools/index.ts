@@ -23,6 +23,10 @@ interface ILinkInfo {
 }
 
 interface ILinkToolsOptions extends IBaseOptions {
+    linkDetails?: (href: string) => {
+        preview: string;
+        suggestions: { value: string; label: string }[];
+    } | undefined;
     jumpClick?: (linkInfo: ILinkInfo | null) => void;
 }
 
@@ -186,6 +190,7 @@ class LinkTools extends BaseFloat {
                     h('input#mu-link-edit-href.link-edit-input.link-href-input', {
                         attrs: {
                             'type': 'url',
+                            'list': 'mu-link-headings',
                             'aria-label': i18n.t('Link Address'),
                         },
                         props: { value: this._draftHref },
@@ -194,6 +199,7 @@ class LinkTools extends BaseFloat {
                             keydown: (event: KeyboardEvent) => this._handleEditKeydown(event),
                         },
                     }),
+                    h('datalist#mu-link-headings'),
                     h('button.link-edit-confirm', {
                         attrs: {
                             type: 'button',
@@ -209,6 +215,7 @@ class LinkTools extends BaseFloat {
             else
                 patch(linkContainer, vnode);
             this._oldVNode = vnode;
+            this._updateHeadings();
             requestAnimationFrame(() => {
                 const input = this.container?.querySelector<HTMLInputElement>('.link-text-input');
                 input?.focus();
@@ -218,6 +225,7 @@ class LinkTools extends BaseFloat {
         }
 
         const address = this._linkInfo?.href || this._linkInfo?.text || '';
+        const preview = this.options.linkDetails?.(address)?.preview;
         const topActions = this._icons.map(item => h(
             `li.item.${item.type}`,
             h(
@@ -251,7 +259,7 @@ class LinkTools extends BaseFloat {
                     },
                 },
             },
-            h('span.link-address-text', address),
+            h('span.link-address-text', preview ? `${preview} · ${address}` : address),
         );
 
         const viewMenu = this._viewMenuOpen ? this._createViewMenu() : null;
@@ -487,12 +495,29 @@ class LinkTools extends BaseFloat {
             result.catch(() => {});
     }
 
+    private _updateHeadings(): void {
+        const list = this.container?.querySelector<HTMLDataListElement>('#mu-link-headings');
+        if (!list)
+            return;
+        const suggestions = this.options.linkDetails?.(this._draftHref)?.suggestions ?? [];
+        list.replaceChildren(...suggestions.map(({ value, label }) => {
+            const option = document.createElement('option');
+            option.value = value;
+            option.label = label;
+            return option;
+        }));
+    }
+
     private _updateEditDraft(field: 'text' | 'href', event: Event): void {
         const value = (event.target as HTMLInputElement).value;
-        if (field === 'text')
+        if (field === 'text') {
             this._draftText = value;
-        else
+        }
+        else {
             this._draftHref = value;
+            if (value.endsWith('#') || !value.includes('#'))
+                this._updateHeadings();
+        }
         const button = this.container?.querySelector<HTMLButtonElement>('.link-edit-confirm');
         if (button)
             button.disabled = !(this._draftText.trim() && this._draftHref.trim());

@@ -65,8 +65,10 @@ function buildRawHtmlTag(
     if (tag === 'code' || tag === 'kbd')
         Object.assign(data.attrs, { spellcheck: 'false' });
 
-    if (attrs.id)
-        selector += `#${attrs.id}`;
+    if (attrs.id && isValidAttribute(tag, 'id', attrs.id))
+        data.attrs.id = attrs.id;
+    if (attrs.name)
+        data.attrs['data-mu-anchor-name'] = attrs.name;
 
     if (attrs.class && /\S/.test(attrs.class)) {
         const classNames = attrs.class.split(/\s+/);
@@ -76,7 +78,7 @@ function buildRawHtmlTag(
     }
 
     for (const attr of Object.keys(attrs)) {
-        if (attr !== 'id' && attr !== 'class') {
+        if (attr !== 'id' && attr !== 'class' && attr !== 'name') {
             const attrData = attrs[attr];
             if (attrData && isValidAttribute(tag, attr, attrData))
                 data.attrs[attr] = attrData;

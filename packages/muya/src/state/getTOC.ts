@@ -3,7 +3,7 @@ import type Parent from '../block/base/parent';
 import type { Muya } from '../muya';
 import { tokenizer, tokensToPlainText } from '../inlineRenderer/lexer';
 import { getUniqueId } from '../utils';
-import { generateGithubSlug } from '../utils/slug';
+import { createHeadingSlugger } from '../utils/slug';
 
 export interface ITocItem {
     content: string;
@@ -33,6 +33,7 @@ export function getTOC(muya: Muya): ITocItem[] {
         return [];
 
     const items: ITocItem[] = [];
+    const nextSlug = createHeadingSlugger();
 
     for (const node of scrollPage.children.iterator()) {
         const { blockName } = node;
@@ -64,7 +65,7 @@ export function getTOC(muya: Muya): ITocItem[] {
             content,
             lvl: block.meta.level,
             slug: stableSlug(block),
-            githubSlug: generateGithubSlug(content),
+            githubSlug: nextSlug(content),
         });
     }
 

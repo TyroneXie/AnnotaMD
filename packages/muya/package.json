@@ -64,6 +64,7 @@
         "flowchart.js": "^1.18.0",
         "fuse.js": "^7.4.2",
         "github-markdown-css": "^5.9.0",
+        "github-slugger": "^2.0.0",
         "html-tags": "^5.1.0",
         "joplin-turndown-plugin-gfm": "^1.0.12",
         "katex": "^0.17.0",

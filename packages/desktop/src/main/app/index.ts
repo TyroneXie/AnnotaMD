@@ -1,3 +1,4 @@
+import type { LinkNavigation } from '@shared/types/files'
 import path from 'path'
 import { assertFileAccess } from '../security/fileAccess'
 import fsPromises from 'fs/promises'
@@ -747,14 +748,14 @@ class App {
       this._openSettingsWindow(category)
     })
 
-    onInternalChannel('app-open-file-by-id', (windowId: number, filePath: string) => {
+    onInternalChannel('app-open-file-by-id', (windowId: number, filePath: string, navigation?: LinkNavigation) => {
       const openFilesInNewWindow = this._accessor.preferences.getItem<boolean>('openFilesInNewWindow')
-      if (openFilesInNewWindow) {
+      if (openFilesInNewWindow && !navigation) {
         this._createEditorWindow(null, [filePath])
       } else {
         const editor = this._windowManager.get(windowId) as EditorWindow | undefined
         if (editor) {
-          editor.openTab(filePath, {}, true)
+          editor.openTab(filePath, navigation ? { navigation } : {}, true)
         }
       }
     })

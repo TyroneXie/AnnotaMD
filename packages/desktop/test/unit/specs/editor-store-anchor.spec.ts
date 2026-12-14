@@ -31,6 +31,8 @@ vi.mock('@/services/notification', () => ({
 
 import { useEditorStore } from '@/store/editor'
 import bus from '@/bus'
+import { explicitAnchor, findHeading } from '@/util/documentLinks'
+import { getBlankFileState } from '@/store/help'
 import notice from '@/services/notification'
 
 describe('useEditorStore FORMAT_LINK_CLICK (anchor links)', () => {
@@ -39,51 +41,52 @@ describe('useEditorStore FORMAT_LINK_CLICK (anchor links)', () => {
     vi.clearAllMocks()
   })
 
-  it('emits scroll-to-header with the matching block slug for an in-doc anchor', () => {
+  it('delivers a decoded link to the live editor, scoped to its tab id', () => {
     const store = useEditorStore()
-    store.listToc = [{ githubSlug: 'installation', slug: 'uid-1', lvl: 2 }]
-
-    const emitSpy = vi.spyOn(bus, 'emit')
-    const sendSpy = vi.spyOn(window.electron.ipcRenderer, 'send')
-
-    store.FORMAT_LINK_CLICK({ data: { href: '#installation' }, dirname: '' })
-
-    expect(emitSpy).toHaveBeenCalledWith('scroll-to-header', 'uid-1')
-    expect(sendSpy).not.toHaveBeenCalled()
+    store.currentFile = getBlankFileState([])
+    const emit = vi.spyOn(bus, 'emit')
+    const send = vi.spyOn(window.electron.ipcRenderer, 'send')
+    store.FORMAT_LINK_CLICK({ data: { href: '#%E4%B8%AD%E6%96%87' }, dirname: '' })
+    expect(emit).toHaveBeenCalledWith('reveal-document-link', {
+      id: store.currentFile.id, location: { fragment: '中文' }
+    })
+    expect(send).not.toHaveBeenCalled()
   })
 
-  it('does nothing for an anchor that matches no TOC github-slug and no DOM id', () => {
-    const store = useEditorStore()
-    store.listToc = [{ githubSlug: 'installation', slug: 'uid-1', lvl: 2 }]
-
-    const emitSpy = vi.spyOn(bus, 'emit')
-    const sendSpy = vi.spyOn(window.electron.ipcRenderer, 'send')
-    const getByIdSpy = vi.spyOn(document, 'getElementById').mockReturnValue(null)
-
-    store.FORMAT_LINK_CLICK({ data: { href: '#nope' }, dirname: '' })
-
-    expect(emitSpy).not.toHaveBeenCalled()
-    expect(sendSpy).not.toHaveBeenCalled()
-    getByIdSpy.mockRestore()
+  it('supports exact fragments, visible titles and unique non-empty legacy aliases only', () => {
+    const toc = [
+      { content: '中文', githubSlug: '中文' },
+      { content: 'A 中文', githubSlug: 'a-中文' },
+      { content: 'A 中文', githubSlug: 'a-中文-1' },
+      { content: 'B 中文', githubSlug: 'b-中文' }
+    ]
+    expect(findHeading(toc, '中文')).toBe(toc[0])
+    expect(findHeading(toc, 'A 中文')).toBe(toc[1])
+    expect(findHeading(toc, 'a-中文-1')).toBe(toc[2])
+    expect(findHeading(toc, 'b-')).toBe(toc[3])
+    expect(findHeading(toc, 'a-')).toBeUndefined()
+    expect(findHeading(toc, '')).toBeUndefined()
+    expect(findHeading(toc, 'missing')).toBeUndefined()
   })
 
-  // annotamd #3609: `[text](#id)` where `#id` is a custom `<a id="id">` (not a
-  // heading) was silently swallowed — it isn't in the TOC. Fall back to the DOM.
-  it('emits scroll-to-anchor-element for a non-heading anchor id found in the DOM', () => {
+  it('finds only explicit ids and names inside the document without interpreting selectors', () => {
+    const container = document.createElement('div')
+    container.innerHTML = '<div id="shell"></div><div class="mu-container"><a name="a:b"></a><div id="a.b"></div></div>'
+    expect(explicitAnchor(container, 'shell')).toBeUndefined()
+    expect(explicitAnchor(container, 'a:b')).toBe(container.querySelector('a'))
+    expect(explicitAnchor(container, 'a.b')).toBe(container.querySelector('[id="a.b"]'))
+    expect(explicitAnchor(container, 'a, [id]')).toBeUndefined()
+  })
+
+  it('drops late, repeated and cancelled responses', () => {
     const store = useEditorStore()
-    store.listToc = [{ githubSlug: 'installation', slug: 'uid-1', lvl: 2 }]
-
-    const fakeEl = document.createElement('a')
-    const getByIdSpy = vi.spyOn(document, 'getElementById').mockReturnValue(fakeEl)
-    const emitSpy = vi.spyOn(bus, 'emit')
-    const sendSpy = vi.spyOn(window.electron.ipcRenderer, 'send')
-
-    store.FORMAT_LINK_CLICK({ data: { href: '#jump' }, dirname: '' })
-
-    expect(getByIdSpy).toHaveBeenCalledWith('jump')
-    expect(emitSpy).toHaveBeenCalledWith('scroll-to-anchor-element', fakeEl)
-    expect(sendSpy).not.toHaveBeenCalled()
-    getByIdSpy.mockRestore()
+    const activate = vi.fn()
+    store.pendingLinkId = 'latest'
+    store.acceptLink({ requestId: 'old' }, activate)
+    expect(activate).not.toHaveBeenCalled()
+    store.acceptLink({ requestId: 'latest' }, activate)
+    store.acceptLink({ requestId: 'latest' }, activate)
+    expect(activate).toHaveBeenCalledTimes(1)
   })
 
   it('ignores a bare "#" (empty anchor slug) without emit or IPC', () => {

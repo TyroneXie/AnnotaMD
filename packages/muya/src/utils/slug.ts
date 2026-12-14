@@ -1,10 +1,10 @@
-// The regex uses ASCII `\w`, so CJK and emoji collapse to hyphens. A
-// Unicode-aware variant would be a separate, opt-in change.
+import GithubSlugger, { slug } from 'github-slugger';
+
 export function generateGithubSlug(text: string): string {
-    return text
-        .trim()
-        .toLowerCase()
-        .replace(/[^\w\s-]/g, '')
-        .replace(/\s+/g, '-')
-        .replace(/-+/g, '-');
+    return slug(text.trim());
+}
+
+export function createHeadingSlugger() {
+    const slugger = new GithubSlugger();
+    return (text: string) => slugger.slug(generateGithubSlug(text) || 'heading', true);
 }

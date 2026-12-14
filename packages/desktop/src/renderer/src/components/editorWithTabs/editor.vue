@@ -137,6 +137,8 @@ import notice from '@/services/notification'
 import Printer from '@/services/printService'
 import { SpellcheckerLanguageCommand } from '@/commands'
 import { SpellChecker } from '@/spellchecker'
+import { parseMarkdownLink } from '@shared/markdownLink'
+import { explicitAnchor, findHeading, linkPath, type RevealLink } from '@/util/documentLinks'
 import { isOsx, animatedScrollTo } from '@/util'
 import { imageDataUrlToFile, moveImageToFolder, uploadImage } from '@/util/fileSystem'
 import { guessClipboardFilePath } from '@/util/clipboard'
@@ -1080,6 +1082,50 @@ const jumpClick = (linkInfo: { href?: string | null } | null) => {
   editorStore.FORMAT_LINK_CLICK({ data: { href: href ?? null }, dirname: window.DIRNAME })
 }
 
+// Keep portable heading data, never Muya block references, for inactive tabs.
+// Hovering a link must not trigger filesystem access or render untrusted HTML.
+type CachedHeading = { content: string; githubSlug: string }
+const headingCache = new Map<string, { markdown: string; headings: CachedHeading[] }>()
+let previousTabId: string | undefined
+watch(currentFile, (file, old) => {
+  if (!old || old.id === file?.id) return
+  previousTabId = old.id
+  if (tabs.value.some(tab => tab.id === old.id)) {
+    const headings = editorStore.listToc.map(({ content, githubSlug }) => ({
+      content: content ?? '', githubSlug: githubSlug ?? ''
+    }))
+    headingCache.set(old.id, { markdown: old.markdown, headings })
+  }
+}, { flush: 'sync' })
+watch(() => tabs.value.map(tab => tab.id), ids => {
+  for (const id of headingCache.keys()) if (!ids.includes(id)) headingCache.delete(id)
+})
+
+const linkDetails = (href: string) => {
+  const hash = href.indexOf('#')
+  if (hash < 0) return
+  const link = href === '#' ? { kind: 'local' as const, pathname: '', location: undefined } : parseMarkdownLink(href)
+  if (link.kind !== 'local') return
+  const target = link.pathname ? linkPath(window.DIRNAME, link.pathname) : ''
+  const tab = link.pathname ? tabs.value.find(file => file.pathname === target) : currentFile.value
+  if (!tab) return
+  const cached = headingCache.get(tab.id)
+  const headings: CachedHeading[] | undefined = tab.id === currentFile.value?.id
+    ? editor.value?.getTOC()
+    : cached?.markdown === tab.markdown ? cached.headings : undefined
+  if (!headings) return
+  const prefix = href.slice(0, hash + 1)
+  const fragment = link.location && 'fragment' in link.location ? link.location.fragment : ''
+  const match = findHeading(headings, fragment)
+  const container = getScrollContainer()
+  const named = !match && fragment && tab.id === currentFile.value?.id && container && explicitAnchor(container, fragment)
+  const preview = match?.content || (named ? fragment : '')
+  return {
+    preview: preview ? `${tab.filename} › ${preview}` : fragment ? t('store.editor.linkNoHeading') : '',
+    suggestions: headings.map(item => ({ value: prefix + item.githubSlug, label: item.content }))
+  }
+}
+
 interface ImagePathSuggestion {
   type: 'directory' | 'file' | string
   file: string
@@ -1627,6 +1673,61 @@ const restoreFileScroll = (container: HTMLElement, y: number) => {
   })
 }
 
+watch(() => currentFile.value?.id, () => {
+  editorStore.pendingLinkId = null
+  cancelFileScrollRestore()
+}, { flush: 'sync' })
+
+const revealDocumentLink = (payload: unknown) => {
+  const { id, position, location } = payload as RevealLink
+  const container = getScrollContainer()
+  if (!container || currentFile.value?.id !== id) return
+  cancelFileScrollRestore()
+  if (position && !position.source) {
+    restoreFileScroll(container, position.top)
+    return
+  }
+  if (position?.source || (location && 'line' in location)) {
+    if (location && 'line' in location && location.endLine > currentFile.value.markdown.split('\n').length) {
+      notice.notify({ title: t('store.editor.linkInvalid'), type: 'warning' })
+      return
+    }
+    if (!sourceCode.value) bus.emit('view:toggle-view-entry', 'sourceCode')
+    // Vue mounts CodeMirror above Muya. Only its mounted listener owns the source scroll.
+    void nextTick(() => {
+      if (currentFile.value?.id === id && sourceCode.value) bus.emit('reveal-source-link', payload)
+    })
+    return
+  }
+  if (!location || !('fragment' in location)) return
+  // Use the same cancellable frame as tab restoration. It runs after the
+  // new document's focus and Vue layout, without racing the saved offset.
+  fileScrollRestoreFrame = requestAnimationFrame(() => {
+    fileScrollRestoreFrame = null
+    if (currentFile.value?.id !== id || !editor.value) return
+    const toc = editor.value.getTOC()
+    const item = findHeading(toc, location.fragment)
+    const anchor = item ? resolveTocHeadingElement(container, toc, item.slug) : explicitAnchor(container, location.fragment)
+    if (!anchor) {
+      notice.notify({ title: t('store.editor.linkAnchorMissing'), type: 'warning' })
+      return
+    }
+    scrollElementIntoView(anchor, 0)
+    if (item) bus.emit('toc-heading-activated', item.slug)
+  })
+}
+
+const navigateHistory = (event: KeyboardEvent) => {
+  if (event.defaultPrevented || !event.altKey || event.shiftKey || event.ctrlKey || event.metaKey !== isOsx) return
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  const forward = event.key === 'ArrowRight'
+  if (!(forward ? editorStore.linkForward : editorStore.linkBack).length) return
+  if (event.target instanceof Element && event.target.closest('input, textarea:not(.CodeMirror textarea), [role="dialog"]')) return
+  event.preventDefault()
+  event.stopPropagation()
+  void editorStore.travelLinkHistory(forward)
+}
+
 // Smoothly scroll the editor so `anchor` sits at the standard top offset.
 // Shared by the TOC, search-highlight, and any other "reveal this element"
 // caller so the getBoundingClientRect + animatedScrollTo math lives once.
@@ -1660,12 +1761,6 @@ const handleDocumentClickForToc = (event: MouseEvent) => {
 
   const slug = resolveTocSlugForDocumentTarget(container, editorStore.listToc, target)
   if (slug) bus.emit('toc-heading-activated', slug)
-}
-
-// Scrolls to a non-heading in-document anchor target (e.g. a custom
-// `<a id="...">`) resolved by `FORMAT_LINK_CLICK` via `getElementById`.
-const scrollToAnchorElement = (element: unknown) => {
-  if (element instanceof Element) scrollElementIntoView(element)
 }
 
 const scrollToElement = (selector: string) => {
@@ -2192,6 +2287,7 @@ onMounted(() => {
     Muya.use(ParagraphFrontMenu)
     Muya.use(PreviewToolBar)
     Muya.use(LinkTools, {
+      linkDetails,
       jumpClick
     })
     Muya.use(FootnoteTool)
@@ -2239,6 +2335,7 @@ onMounted(() => {
     clipboardText: () => window.electron.clipboard.readText(),
     clipboardWriteText: (text: string) => window.electron.clipboard.writeText(text),
     clipboardWriteImage: (source: string) => window.electron.clipboard.writeImage(source),
+    relativeHeadingLinkLabel: t('store.editor.linkCopyRelative'),
     resolveLinkMetadata: (url: string) => window.electron.shell.getLinkMetadata(url),
     // Image-persist callbacks read by the engine's clipboard + drag-drop handlers
     // from `muya.options.*` (distinct from the ImageEditTool plugin option above).
@@ -2346,7 +2443,8 @@ onMounted(() => {
   bus.on('deleteParagraph', handleParagraph)
   bus.on('insertParagraph', handleInsertParagraph)
   bus.on('scroll-to-header', scrollToHeader)
-  bus.on('scroll-to-anchor-element', scrollToAnchorElement)
+  bus.on('reveal-document-link', revealDocumentLink)
+  window.addEventListener('keydown', navigateHistory, true)
   bus.on('screenshot-captured', handleScreenShot)
   bus.on('show-command-palette', handleModalOpening)
   bus.on('switch-spellchecker-language', switchSpellcheckLanguage)
@@ -2419,11 +2517,11 @@ onMounted(() => {
   commentLeaveHandler = () => annotaMDCommentsStore.setActiveComment(null)
   container.addEventListener('mouseleave', commentLeaveHandler)
 
-  // Clicking the hover-to-copy affordance on a heading emits `heading-copy-link`
-  // with the heading's stable slug; copy the matching GitHub anchor to the
-  // clipboard (resolved via `listToc.find(i => i.slug === key)`).
-  editor.value.on('heading-copy-link', ({ key }: { key: string }) => {
-    editorStore.copyGithubSlug(key)
+  // Resolve the source tab at copy time: either file may have been renamed.
+  editor.value.on('heading-copy-link', ({ key, relative }: { key: string; relative?: boolean }) => {
+    if (editor.value) editorStore.UPDATE_TOC(editor.value.getTOC())
+    const source = tabs.value.find(tab => tab.id === previousTabId)
+    editorStore.copyGithubSlug(key, relative ? source?.pathname ?? '' : undefined)
   })
 
   editor.value.on('code-wrap-toggle', ({ enabled }: { enabled: boolean }) => {
@@ -2586,7 +2684,8 @@ onBeforeUnmount(() => {
   bus.off('deleteParagraph', handleParagraph)
   bus.off('insertParagraph', handleInsertParagraph)
   bus.off('scroll-to-header', scrollToHeader)
-  bus.off('scroll-to-anchor-element', scrollToAnchorElement)
+  bus.off('reveal-document-link', revealDocumentLink)
+  window.removeEventListener('keydown', navigateHistory, true)
   bus.off('screenshot-captured', handleScreenShot)
   bus.off('show-command-palette', handleModalOpening)
   bus.off('switch-spellchecker-language', switchSpellcheckLanguage)

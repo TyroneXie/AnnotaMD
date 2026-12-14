@@ -73,6 +73,7 @@ export interface IMuyaOptions {
     clipboardText?: () => Promise<string>;
     /** Write plain text to the host OS clipboard. */
     clipboardWriteText?: (text: string) => void | Promise<void>;
+    relativeHeadingLinkLabel?: string;
     /** Resolve HTTP(S) link-preview metadata through the embedding host. */
     resolveLinkMetadata?: (url: string) => Promise<ILinkPreviewMetadata>;
     /** Write an image data URL, local file URL, or HTTP(S) URL to the host OS clipboard. */

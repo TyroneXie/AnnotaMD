@@ -1378,6 +1378,13 @@
   },
   "store": {
     "editor": {
+      "linkMissing": "文件不存在，请检查链接路径。",
+      "linkAccess": "无法访问链接目标，请检查权限。",
+      "linkInvalid": "链接地址或行号范围无效。",
+      "linkAnchorMissing": "当前文档中找不到该标题或锚点。",
+      "linkExternalPosition": "已用外部应用打开文件，无法指定位置。",
+      "linkNoHeading": "没有匹配的标题",
+      "linkCopyRelative": "复制相对于上一文档的链接",
       "anchorLinkCopied": "锚点链接已复制",
       "tabNotFound": "未找到标签页",
       "tocItemNotFound": "未找到目录项",

@@ -184,6 +184,10 @@ export function getAttributes(html: string) {
         });
     }
 
+    // Preserve named anchors as inert editor metadata, not DOM named properties.
+    if (target.tagName === 'A' && target.hasAttribute('name'))
+        attrs.name = target.getAttribute('name');
+
     for (const attr of target.getAttributeNames()) {
         if (!WHITELIST_ATTRIBUTES.includes(attr))
             continue;

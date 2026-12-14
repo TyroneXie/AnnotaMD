@@ -38,7 +38,9 @@ class HeadingCopyLink extends TreeNode {
 
     constructor(muya: Muya) {
         super(muya);
-        const label = muya.i18n.t('Copy anchor link to this heading');
+        const anchor = muya.i18n.t('Copy anchor link to this heading');
+        const relative = muya.options.relativeHeadingLinkLabel;
+        const label = relative ? `${anchor} · Shift: ${relative}` : anchor;
         this.tagName = 'i';
         this.classList = ['mu-icon', CLASS_NAMES.MU_COPY_HEADER_LINK, 'mu-icon-tooltip'];
         // Accessible button semantics: discoverable + focusable + operable by
@@ -67,12 +69,9 @@ class HeadingCopyLink extends TreeNode {
         const { eventCenter } = muya;
 
         const clickHandler = (event: Event) => {
-            // The handler is bound to a `click` DOM event on the affordance, so
-            // it is inherently a pointer interaction — no mouse-specific
-            // properties are read, so no `MouseEvent` narrowing is needed.
             event.preventDefault();
             event.stopPropagation();
-            this._activate();
+            this._activate(event instanceof MouseEvent && event.shiftKey);
         };
 
         // Keyboard activation (Enter / Space) for the focusable button, so it
@@ -84,7 +83,7 @@ class HeadingCopyLink extends TreeNode {
                 return;
             event.preventDefault();
             event.stopPropagation();
-            this._activate();
+            this._activate(event.shiftKey);
         };
 
         this._eventIds.push(
@@ -95,13 +94,14 @@ class HeadingCopyLink extends TreeNode {
 
     // Emit `heading-copy-link` with the heading's stable slug. At activation
     // time the attachment's parent is the heading block.
-    private _activate() {
+    private _activate(relative: boolean) {
         const heading = this.parent;
         if (!heading)
             return;
 
         this.muya.eventCenter.emit('heading-copy-link', {
             key: stableSlug(heading),
+            ...(relative ? { relative } : {}),
         });
     }
 

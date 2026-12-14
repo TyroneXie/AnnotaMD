@@ -1,3 +1,4 @@
+import { openMarkdownLink } from '../../markdownLink'
 import { assertFileAccess, grantFileAccess } from '../../security/fileAccess'
 import { rename as fsRename } from 'fs-extra'
 import path from 'path'
@@ -5,7 +6,6 @@ import {
   BrowserWindow,
   app,
   dialog,
-  shell,
   ipcMain,
   type IpcMainEvent,
   type MenuItem
@@ -14,15 +14,13 @@ import log from 'electron-log'
 import { isDirectory, isFile, exists } from 'common/filesystem'
 import {
   MARKDOWN_EXTENSIONS,
-  isDangerousExecutableFile,
-  isMarkdownFile,
-  stripLineSuffix
+  isMarkdownFile
 } from 'common/filesystem/paths'
 import { checkUpdates, userSetting } from './annotamd'
 import { showTabBar } from './view'
 import { COMMANDS } from '../../commands'
 import type { CommandManager } from '../../commands'
-import { EXTENSION_HASN, PANDOC_EXTENSIONS, URL_REG } from '../../config'
+import { EXTENSION_HASN, PANDOC_EXTENSIONS } from '../../config'
 import { normalizeAndResolvePath, writeFile } from '../../filesystem'
 import { writeMarkdownFile } from '../../filesystem/markdown'
 import { getPath, getRecommendTitleFromMarkdownString } from '../../utils'
@@ -598,102 +596,7 @@ ipcMain.on('annotamd::ask-for-open-project-in-sidebar', async(e) => {
   }
 })
 
-interface FormatLinkPayload {
-  data: { href?: string; text?: string }
-  dirname?: string
-}
-
-ipcMain.on('annotamd::format-link-click', async(e, { data, dirname }: FormatLinkPayload) => {
-  if (!data || (!data.href && !data.text)) {
-    return
-  }
-  const win = BrowserWindow.fromWebContents(e.sender)
-  if (!win) {
-    return
-  }
-
-  const rawUrl = data.href || data.text!
-  const urlCandidate = rawUrl.replace(/^<(.+)>$/, '$1') // Replace any <> CommonMark #489
-  if (urlCandidate === rawUrl) {
-    // No <> found, no spaces should be allowed
-    if (/\s/.test(rawUrl)) {
-      win.webContents.send('annotamd::show-notification', {
-        title: 'Links cannot contain spaces',
-        type: 'error',
-        message:
-          'Either URI encode: <code>My%20Link.md</code> <br> or wrap it in brackets: <br> <code><./My Link.md></code>. <br> See CommonMark #488 for details.'
-      })
-      return
-    }
-  }
-
-  if (URL_REG.test(urlCandidate)) {
-    shell.openExternal(urlCandidate)
-    return
-  } else if (/^[a-z0-9]+:\/\//i.test(urlCandidate)) {
-    // Prevent other URLs.
-    return
-  }
-
-  let pathname = urlCandidate
-  if (dirname && !path.isAbsolute(urlCandidate)) {
-    pathname = path.join(dirname, urlCandidate)
-  }
-
-  if (pathname) {
-    // decodeURIComponent() CommonMark #503: allow percent-encoded path names to open files.
-    pathname = path.normalize(decodeURIComponent(pathname))
-    // `path:11395` cites a source location, not a file with that name: open the
-    // file it points into. Without this the OS was handed a nonexistent path and
-    // the click did nothing at all.
-    pathname = stripLineSuffix(pathname)
-
-    if (!(await exists(pathname))) {
-      // shell.openPath() reports a failure by returning a message and never
-      // throws, so a missing target looked like a dead link.
-      win.webContents.send('annotamd::show-notification', {
-        title: 'Cannot open link',
-        type: 'error',
-        message: `The link target does not exist: ${pathname}`
-      })
-      return
-    }
-
-    if (isMarkdownFile(pathname)) {
-      const innerWin = BrowserWindow.fromWebContents(e.sender)
-      if (innerWin) {
-        openFileOrFolder(innerWin, pathname)
-      }
-    } else {
-      // A link in an untrusted document could point at a co-located script or
-      // executable; opening it via the OS shell would run code silently (#3575).
-      if (isDangerousExecutableFile(pathname)) {
-        const { response } = await dialog.showMessageBox(win, {
-          type: 'warning',
-          buttons: [t('dialog.cancel'), t('dialog.openAnyway')],
-          defaultId: 0,
-          cancelId: 0,
-          noLink: true,
-          title: t('dialog.unsafeFileTitle'),
-          message: t('dialog.unsafeFileMessage'),
-          detail: t('dialog.unsafeFileDetail', { name: path.basename(pathname) })
-        })
-        if (response !== 1) {
-          return
-        }
-      }
-
-      const openError = await shell.openPath(pathname)
-      if (openError) {
-        win.webContents.send('annotamd::show-notification', {
-          title: 'Cannot open link',
-          type: 'error',
-          message: openError
-        })
-      }
-    }
-  }
-})
+ipcMain.on('annotamd::format-link-click', openMarkdownLink)
 
 // --- commands -------------------------------------
 

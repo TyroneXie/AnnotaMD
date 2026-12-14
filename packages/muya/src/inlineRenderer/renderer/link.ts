@@ -102,6 +102,11 @@ export default function link(
         }
         else {
             // has children
+            // File destinations are data for the host only. Never put them on
+            // a navigable <a> or relax the HTML sanitizer's protocol policy.
+            const destination = token.href + encodeURI(token.backlash.second);
+            const localPath = /^<?(?:file:\/\/|[a-z]:[\\/])/i.test(destination)
+                || /^[^:?#]+\.[^.:?#]+:\d+(?::\d+)?>?$/.test(destination);
             const linkView = block.isLinkView(token.range, token.href);
             const linkLoading = block.isLinkLoading(token.range, token.href);
             const isStandaloneLink = block.text.trim() === token.raw.trim();
@@ -119,9 +124,7 @@ export default function link(
                     `span.${CLASS_NAMES.MU_INLINE_RULE}.${CLASS_NAMES.MU_LINK}`,
                     {
                         props: {
-                            href: sanitizeHyperlink(
-                                token.href + encodeURI(token.backlash.second),
-                            ),
+                            href: localPath ? destination : sanitizeHyperlink(destination),
                             title: token.title,
                         },
                         dataset: {
