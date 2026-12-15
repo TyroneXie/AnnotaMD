@@ -15,10 +15,10 @@ afterEach(() => {
     document.getSelection()?.removeAllRanges();
 });
 
-function bootCode(text: string) {
+function bootCode(text: string, language = '') {
     const host = document.createElement('div');
     document.body.appendChild(host);
-    const muya = new Muya(host, { markdown: `\`\`\`\n${text}\n\`\`\`\n` });
+    const muya = new Muya(host, { markdown: `\`\`\`${language}\n${text}\n\`\`\`\n` });
     muya.init();
     hosts.push(muya.domNode);
     const content = muya.editor.scrollPage!.lastContentInDescendant() as Format;
@@ -74,6 +74,34 @@ describe('code block rich formatting', () => {
 
         expect(content.text).toBe(expected);
         await vi.waitFor(() => expect(muya.getMarkdown()).toContain(expected));
+    });
+
+    it.each(['markdown', 'md', ''])('keeps quoted list links bold inside a %s fence', (language) => {
+        const text = [
+            '> - **[建设意见](https://example.org/docs/guide)**：定义开发契约',
+            '> - **[问题清单](https://example.org/docs/issues)**：覆盖 **117 项**',
+            '>',
+            '> **阅读建议**：查看 `hint`',
+        ].join('\n');
+        const { muya, content } = bootCode(text, language);
+        const root = content.domNode!;
+        expect([...root.querySelectorAll('strong .mu-link')].map(link => link.textContent))
+            .toEqual(['建设意见', '问题清单']);
+        expect(root.querySelectorAll('strong')).toHaveLength(4);
+        expect(root.querySelector('code')?.textContent).toBe('hint');
+        expect(muya.getMarkdown()).toContain(text);
+    });
+
+    it.each(['markdown', 'md'])('renders standalone underscore emphasis in %s fences', (language) => {
+        const { content } = bootCode('__重点__ 和 _说明_', language);
+        expect(content.domNode!.querySelector('strong')?.textContent).toBe('重点');
+        expect(content.domNode!.querySelector('em')?.textContent).toBe('说明');
+    });
+
+    it('keeps underscore identifiers in ordinary highlighted code', () => {
+        const { content } = bootCode('const __name__ = 1;', 'js');
+        expect(content.domNode!.querySelector('strong')).toBeNull();
+        expect(content.domNode!.querySelector('.token.keyword')?.textContent).toBe('const');
     });
 
     it('renders spaced strikethrough markers as rich text in a code block', () => {

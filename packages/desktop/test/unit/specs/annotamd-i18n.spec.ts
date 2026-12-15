@@ -35,6 +35,7 @@ const annotaMDKeys = [
   'annotamd.agentSelection.send',
   'annotamd.agentSelection.running',
   'annotamd.agentSelection.reply',
+  'annotamd.agentSelection.history',
   'annotamd.agentSelection.remove',
   'annotamd.agentSelection.applied',
   'annotamd.agentSelection.stale',

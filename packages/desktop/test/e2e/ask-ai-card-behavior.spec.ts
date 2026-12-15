@@ -109,7 +109,7 @@ test('closes through its own close button', async() => {
   }
 })
 
-test('keeps earlier turns as context for a follow-up question', async() => {
+test('folds earlier replies and keeps them as context for follow-up questions', async() => {
   const phrase = 'the old wording'
   const { app, page } = await launchWithMarkdown(`# Follow up\n\nFirst has ${phrase}.\n`, {
     suppressErrorDialog: true
@@ -117,27 +117,97 @@ test('keeps earlier turns as context for a follow-up question', async() => {
   try {
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('annotamd::ai::selection:run')
-      ipcMain.handle('annotamd::ai::selection:run', (_event, request: AiSelectionRequest) => ({
-        kind: 'answer',
-        text: request.history?.length
-          ? `remembered ${request.history.length}: ${request.history[0].instruction}`
+      ipcMain.handle('annotamd::ai::selection:run', (_event, request: AiSelectionRequest) => {
+        const reply = request.history?.length
+          ? `remembered ${request.history.map(turn => turn.instruction).join(', ')}`
           : 'first answer'
-      }))
+        const details = request.history?.length === 2 ? '\n\nMore details.'.repeat(20) : ''
+        return { kind: 'answer', text: reply + details }
+      })
     })
     await openCard(page, phrase)
     const prompt = page.locator('.agent-selection-prompt')
+    const history = prompt.getByRole('button', { name: /Earlier replies|历史回复/ })
+    const first = prompt.getByText('first answer', { exact: true })
+    const second = prompt.getByText('remembered What is this?', { exact: true })
 
     await prompt.locator('textarea').fill('What is this?')
     await prompt.locator('textarea').press('Enter')
-    await expect(prompt.locator('.prompt-turn')).toHaveCount(1)
-    await expect(prompt.locator('.result-text').first()).toHaveText('first answer')
+    await expect(first).toBeVisible()
+    await expect(history).toHaveCount(0)
 
-    // The input stays available: the card is a conversation, not a one-shot.
     await expect(prompt.locator('textarea')).toBeVisible()
     await prompt.locator('textarea').fill('And the second one?')
     await prompt.locator('textarea').press('Enter')
-    await expect(prompt.locator('.prompt-turn')).toHaveCount(2)
-    await expect(prompt.locator('.prompt-turn').last()).toContainText('remembered 1: What is this?')
+    await expect(second).toBeVisible()
+    await expect(first).toBeHidden()
+    await expect(history).toContainText('1')
+    await expect(history).toHaveAttribute('aria-expanded', 'false')
+    await history.click()
+    await expect(history).toHaveAttribute('aria-expanded', 'true')
+    await expect(first).toBeVisible()
+    expect(await prompt.evaluate(card => card.scrollTop)).toBe(0)
+    await history.press('Enter')
+    await expect(first).toBeHidden()
+
+    await history.click()
+    await prompt.locator('textarea').fill('And the third?')
+    await prompt.locator('textarea').press('Enter')
+    await expect(prompt.getByText('remembered What is this?, And the second one?', { exact: true })).toBeVisible()
+    await expect(history).toContainText('2')
+    await expect(history).toHaveAttribute('aria-expanded', 'false')
+    await expect(first).toBeHidden()
+    await expect(second).toBeHidden()
+    await expect(prompt.locator('.prompt-turn')).toHaveCount(1)
+
+    await page.setViewportSize({ width: 900, height: 275 })
+    await history.click()
+    await expect(prompt.locator('.turn-question')).toHaveText(['And the third?', 'And the second one?', 'What is this?'])
+    await expect(second).toBeInViewport({ ratio: 0.95 })
+    expect(await prompt.evaluate(card => card.scrollTop)).toBeGreaterThan(0)
+  } finally {
+    await app.close()
+  }
+})
+
+test('keeps the underlying block menu hidden while hovering the card', async() => {
+  const phrase = 'the old wording'
+  const paragraphs = Array.from({ length: 40 }, (_, index) => `Paragraph ${index} for block hover.`).join('\n\n')
+  const { app, page } = await launchWithMarkdown(`# Hover\n\nFirst has ${phrase}.\n\n${paragraphs}\n`, {
+    suppressErrorDialog: true
+  })
+  try {
+    await stubSelectionRun(app)
+    await openCard(page, phrase)
+    const prompt = page.locator('.agent-selection-prompt')
+    await prompt.locator('textarea').fill('Explain this')
+    await prompt.locator('textarea').press('Enter')
+    await expect(prompt.locator('.result-text')).toHaveText('answer: Explain this')
+
+    const points = await prompt.evaluate(card => {
+      const rect = card.getBoundingClientRect()
+      const coveredX = Math.round(rect.left + rect.width / 2)
+      const exposedX = Math.round(rect.right + 12)
+      const paragraphs = [...document.querySelectorAll('.editor-component p.mu-paragraph')]
+      const hits = (x: number, y: number) => document.elementsFromPoint(x, y)
+      for (const block of paragraphs) {
+        const y = Math.round(block.getBoundingClientRect().top + 4)
+        const covered = hits(coveredX, y)
+        const exposed = hits(exposedX, y)
+        if (card.contains(covered[0]) && covered.includes(block) && exposed.includes(block)) {
+          return { coveredX, exposedX, y }
+        }
+      }
+      throw new Error('Could not locate a document block partially covered by the card')
+    })
+
+    const blockMenu = page.locator('.mu-front-button-wrapper')
+    await page.mouse.move(points.exposedX, points.y)
+    await expect(blockMenu).toHaveCSS('opacity', '1')
+    await page.mouse.move(points.coveredX, points.y)
+    await expect(blockMenu).toHaveCSS('opacity', '0')
+    await page.mouse.move(points.exposedX, points.y)
+    await expect(blockMenu).toHaveCSS('opacity', '1')
   } finally {
     await app.close()
   }

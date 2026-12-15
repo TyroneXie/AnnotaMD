@@ -35,6 +35,8 @@ const testPacks = {
       'src/block/commonMark/codeBlock/__tests__/copyButton.spec.ts',
       'src/block/commonMark/codeBlock/__tests__/lineNumbersGutter.spec.ts',
       'src/utils/__tests__/codeBlockLineNumbers.spec.ts',
+      'src/block/content/codeBlockContent/__tests__/richFormatting.spec.ts',
+      'src/inlineRenderer/__tests__/linkFollowedByAutolink.spec.ts',
       'src/inlineRenderer/__tests__/wysiwygBlockMarkers.spec.ts',
       'src/utils/__tests__/headingNumber.spec.ts',
       'src/__tests__/formatClickEvents.spec.ts',

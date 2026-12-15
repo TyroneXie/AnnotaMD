@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.26.0 - 2026-12-15
+
+### Added
+
+- The Ask AI card folds earlier replies behind an "Earlier replies (N)" toggle, keeping the latest reply in view while preserving every turn as context for follow-up questions.
+
+### Fixed
+
+- Bold and italic text wrapped around links, images and inline code renders correctly in Markdown code blocks, paragraphs, lists and quotes. Emphasis markers no longer leak before following text or another link on the same line, and Markdown code blocks now render `__bold__` and `_italic_` formatting without changing ordinary syntax-highlighted code blocks.
+- Hovering the Ask AI card no longer reveals the underlying block action button in the editor.
+
 ## 2.25.0 - 2026-12-14
 
 ### Added

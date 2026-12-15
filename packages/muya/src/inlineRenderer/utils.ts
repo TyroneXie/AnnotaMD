@@ -138,10 +138,10 @@ function validWidthAndHeight(value: string) {
 }
 
 export function lowerPriority(src: string, offset: number, rules: Rules) {
-    let i;
+    let linkEnd = 0;
     const ignoreIndex: number[] = [];
 
-    for (i = 0; i < offset; i++) {
+    for (let i = 0; i < offset; i++) {
         if (ignoreIndex.includes(i))
             continue;
 
@@ -156,13 +156,22 @@ export function lowerPriority(src: string, offset: number, rules: Rules) {
 
         const text = src.substring(i);
 
-        for (const [, regexp] of Object.entries(rules)) {
+        for (const [rule, regexp] of Object.entries(rules)) {
+            // A bare URL inside a link would absorb the closing emphasis markers.
+            // Code spans and HTML must still be able to cross the link boundary.
+            if (rule === 'auto_link_extension' && i < linkEnd)
+                continue;
             const to = regexp.exec(text);
-            if (to && to[0].length <= offset - i)
-                ignoreIndex.push(i + to[0].length - 1);
+            if (!to)
+                continue;
 
-            if (to && to[0].length > offset - i)
+            if (rule === 'link' || rule === 'image') {
+                correctUrl(to);
+                linkEnd = Math.max(linkEnd, i + to[0].length);
+            }
+            if (i + to[0].length > offset)
                 return false;
+            ignoreIndex.push(i + to[0].length - 1);
         }
     }
 

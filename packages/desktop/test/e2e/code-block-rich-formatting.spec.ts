@@ -42,6 +42,36 @@ test('code selection exposes rich toolbar and applies bold in fenced source', as
   }
 })
 
+test('bold links stay scoped to their labels in Markdown fences and regular lists', async() => {
+  const lines = [
+    '> - **[建设意见](https://example.org/docs/guide)**：定义开发契约',
+    '> - **[问题清单](https://example.org/docs/issues)**：覆盖 **117 项**',
+    '>',
+    '> **阅读建议**：查看 `hint`'
+  ].join('\n')
+  const fence = '```markdown\n' + lines + '\n```'
+  const { app, page } = await launchWithMarkdown(`${fence}\n\n${lines}\n\n**[正文](local.md)**：参见[附录](more.md)\n`)
+  try {
+    const code = page.locator('.mu-code-block .mu-codeblock-content')
+    const links = code.locator('strong .mu-link')
+    await expect(links).toHaveText(['建设意见', '问题清单'])
+    const markers = code.locator('.mu-remove').filter({ hasText: /^\*\*$/ })
+    await expect(markers).toHaveCount(8)
+    expect(await markers.evaluateAll(nodes => nodes.every(node => node.getBoundingClientRect().width === 0))).toBe(true)
+    const normalWeight = await code.evaluate(el => Number(getComputedStyle(el).fontWeight))
+    for (const link of await links.all()) {
+      expect(await link.evaluate(el => Number(getComputedStyle(el).fontWeight))).toBeGreaterThan(normalWeight)
+    }
+    await expect(page.locator('blockquote li strong .mu-link')).toHaveText(['建设意见', '问题清单'])
+    await expect(page.locator('.mu-paragraph-content strong .mu-link').filter({ hasText: '正文' })).toHaveCount(1)
+    await expect(page.locator('strong .mu-link').filter({ hasText: '附录' })).toHaveCount(0)
+    expect(await getMarkdownContent(page, app)).toContain(fence)
+    await expect(links).toHaveText(['建设意见', '问题清单'])
+  } finally {
+    await app.close()
+  }
+})
+
 test('code selection can create a comment', async() => {
   const { app, page } = await launchWithMarkdown('```\nplain text\n```\n')
   try {

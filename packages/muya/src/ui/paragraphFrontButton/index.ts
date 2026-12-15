@@ -309,6 +309,12 @@ export class ParagraphFrontButton {
             const { x, y } = event;
             this._lastPointer = { x, y };
             const directElements = document.elementsFromPoint(x, y);
+            // The hit stack includes editor blocks behind interactive overlays.
+            if (directElements.some(element => element.hasAttribute('data-muya-block-hover-ignore'))) {
+                this.hide();
+                return;
+            }
+
             if (this._floatBox.contains(directElements[0] ?? null)) {
                 return;
             }

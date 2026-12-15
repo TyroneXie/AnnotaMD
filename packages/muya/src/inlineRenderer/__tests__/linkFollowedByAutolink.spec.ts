@@ -13,6 +13,28 @@ function linkTokens(src: string) {
     return tokenizer(src).filter(t => t.type === 'link') as Array<Token & { href?: string; anchor?: string }>;
 }
 
+describe('emphasis around links and images', () => {
+    it.each([
+        ['**', 'strong', '[说明](https://example.org/doc)', 'link'],
+        ['*', 'em', '[说明](https://example.org/doc)', 'link'],
+        ['__', 'strong', '[说明](guide(v2).md)', 'link'],
+        ['_', 'em', '![图](https://example.org/a.png)', 'image'],
+    ])('keeps %s around %s content before another link', (marker, type, content, childType) => {
+        const raw = `${marker}${content}${marker}`;
+        const tokens = tokenizer(`${raw}：另见[附录](appendix.md)`);
+        expect(tokens[0]).toMatchObject({ type, raw, children: [{ type: childType, raw: content }] });
+        expect(tokens[tokens.length - 1]).toMatchObject({ type: 'link', href: 'appendix.md' });
+    });
+
+    it('does not skip code spanning a tentative link and the closing marker', () => {
+        expect(tokenizer('**[foo`](doc)** bar`').map(token => token.type)).toEqual(['text', 'inline_code']);
+    });
+
+    it('still gives a link crossing the closing marker precedence over emphasis', () => {
+        expect(tokenizer('*[说明*](guide.md)').map(token => token.type)).toEqual(['text', 'link']);
+    });
+});
+
 describe('inline link followed by trailing punctuation (#4671)', () => {
     it('recognizes a link whose closing paren is followed by a CJK comma', () => {
         const links = linkTokens('支持[CommonMark 规范](https://spec.commonmark.org/)、其他');

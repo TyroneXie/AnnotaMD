@@ -3,6 +3,7 @@
     <section
       ref="panel"
       class="agent-selection-prompt"
+      data-muya-block-hover-ignore
       :class="{ 'is-dragging': dragging }"
       :style="position"
       role="dialog"
@@ -74,10 +75,22 @@
         class="prompt-result"
         aria-live="polite"
       >
-        <span>{{ t('reply') }}</span>
+        <div class="prompt-result-header">
+          <span>{{ t('reply') }}</span>
+          <button
+            v-if="turns.length > 1"
+            type="button"
+            class="history-toggle"
+            :aria-expanded="historyExpanded"
+            @click="toggleHistory"
+          >
+            <ArrowRight aria-hidden="true" />
+            {{ t('history', { count: turns.length - 1 }) }}
+          </button>
+        </div>
         <div
-          v-for="(turn, turnIndex) in turns"
-          :key="turnIndex"
+          v-for="turn in visibleTurns"
+          :key="turn.id"
           class="prompt-turn"
         >
           <p class="turn-question">
@@ -122,7 +135,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type CSSProperties } from 'vue'
-import { ArrowUp, Check, Close } from '@element-plus/icons-vue'
+import { ArrowRight, ArrowUp, Check, Close } from '@element-plus/icons-vue'
 import { renderAgentMarkdown } from './agentMarkdown'
 import { useI18n } from 'vue-i18n'
 import { useAiSettingsStore } from '@/store/aiSettings'
@@ -131,6 +144,7 @@ import en from '../../../../../static/locales/en.json'
 import zhCN from '../../../../../static/locales/zh-CN.json'
 
 interface ISelectionTurnView {
+  id: string
   instruction: string
   text: string
   kind: Exclude<AiSelectionResult['kind'], 'context-overflow'>
@@ -156,9 +170,11 @@ const input = ref<HTMLTextAreaElement>()
 const instruction = ref('')
 const running = ref(false)
 const error = ref('')
-// The card is a conversation about one selection: every answered question stays
-// visible and rides along as context for the next one.
 const turns = ref<ISelectionTurnView[]>([])
+const historyExpanded = ref(false)
+const visibleTurns = computed(() => (
+  historyExpanded.value ? turns.value.slice().reverse() : turns.value.slice(-1)
+))
 const position = shallowRef<CSSProperties>({ visibility: 'hidden' })
 const dragging = ref(false)
 const userPositioned = ref(false)
@@ -175,6 +191,23 @@ const anchorElement = props.range.startContainer.parentElement?.closest('.mu-con
 let editedAnchor: Range | undefined
 let requestId: string | undefined
 let resizeObserver: ResizeObserver | undefined
+
+const toggleHistory = async (): Promise<void> => {
+  historyExpanded.value = !historyExpanded.value
+  if (!historyExpanded.value) return
+
+  await nextTick()
+  const card = panel.value
+  if (!card) return
+  const reply = card.querySelector<HTMLElement>('.prompt-turn + .prompt-turn .result-text')
+  if (!reply) return
+
+  const firstLineBottom = reply.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(reply).lineHeight)
+  const visibleBottom = card.getBoundingClientRect().top + card.clientTop + card.clientHeight
+  if (firstLineBottom > visibleBottom) {
+    card.scrollTop += Math.ceil(firstLineBottom - visibleBottom)
+  }
+}
 
 const clampToViewport = (left: number, top: number): { left: number; top: number } => {
   const margin = 12
@@ -279,6 +312,7 @@ const submit = async (): Promise<void> => {
       return
     }
     const turn: ISelectionTurnView = {
+      id,
       instruction: prompt,
       text: response.text,
       kind: response.kind,
@@ -297,6 +331,7 @@ const submit = async (): Promise<void> => {
       }
     }
     turns.value = [...turns.value, turn]
+    historyExpanded.value = false
     instruction.value = ''
   } catch (reason) {
     if (requestId === id) {
@@ -369,7 +404,7 @@ onBeforeUnmount(() => {
 
 .agent-selection-prompt {
   position: fixed;
-  z-index: 1000;
+  z-index: 1003;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -488,7 +523,27 @@ button:disabled { opacity: .4; cursor: default; }
   border-top: 1px solid var(--floatBorderColor);
 }
 
-.prompt-result > span { font-weight: 600; }
+.prompt-result-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.history-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  background: transparent;
+  color: color-mix(in srgb, currentColor 72%, transparent);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.history-toggle svg { width: 12px; height: 12px; }
+.history-toggle[aria-expanded='true'] svg { transform: rotate(90deg); }
 
 .prompt-turn {
   display: grid;

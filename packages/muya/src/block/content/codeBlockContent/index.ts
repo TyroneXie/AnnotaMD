@@ -174,7 +174,9 @@ class CodeBlockContent extends Format {
 
     override update(_cursor?: IRenderCursor, highlights = []) {
         const { _lang: lang, text } = this;
-        if (this._isCodeBlock && RICH_CODE_FORMAT_REG.test(text)) {
+        // Underscores are common in identifiers outside Markdown (e.g. __init__).
+        const markdownEmphasis = /^(?:md|markdown)$/i.test(lang) && /\b(_{1,2})[^\s_][^_\n]*\1\b/.test(text);
+        if (this._isCodeBlock && (RICH_CODE_FORMAT_REG.test(text) || markdownEmphasis)) {
             this.inlineRenderer.patch(this, _cursor, highlights);
             this._updateLineNumbers(text);
             this._updatePreviewIfHave(text);

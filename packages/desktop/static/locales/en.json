@@ -1183,6 +1183,7 @@
       "send": "Send",
       "running": "Generating…",
       "reply": "Reply",
+      "history": "Earlier replies ({count})",
       "remove": "The suggested edit removes the selection.",
       "applied": "Selection replaced. You can undo this change.",
       "stale": "The document changed before this edit could be applied.",
