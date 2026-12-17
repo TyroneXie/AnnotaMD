@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.26.1 - 2026-12-17
+
+### Fixed
+
+- Documents no longer scroll into a full viewport of blank space below the last block. Clicking the blank area below the end of the document still inserts a paragraph.
+
 ## 2.26.0 - 2026-12-15
 
 ### Added
