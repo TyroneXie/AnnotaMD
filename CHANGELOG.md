@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.27.0 - 2026-12-29
+
+### Added
+
+- Compare unsaved edits with an externally changed file before choosing which version to keep. Autosave pauses while the conflict is unresolved.
+- Retry failed comment saves without retyping the draft. Independent comments and replies are merged when another writer updates the same document.
+
+### Changed
+
+- Reading many comment threads at once through MCP is faster on heavily annotated documents.
+
+### Fixed
+
+- Saving no longer marks edits made during a write as saved. Cancelling a save or encountering a write failure keeps the window open. Renaming or moving a file preserves pending edits, and changing encoding or line endings no longer clears the unsaved indicator.
+- External changes made immediately after a save are detected. Comments can reconnect when a temporarily unavailable file returns with its original identity.
+- An overlapping manual edit no longer blocks further Agent work after a rollback conflict. Keep the current text to finish review and continue the conversation. Saving a new document outside the original project also preserves its chat.
+- Saving Markdown preserves diagram attributes and prevents embedded delimiters from closing fenced blocks early.
+
 ## 2.26.1 - 2026-12-17
 
 ### Fixed
