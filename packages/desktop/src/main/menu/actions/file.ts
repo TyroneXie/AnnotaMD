@@ -1,3 +1,4 @@
+import { recordVersion, moveVersions, observeDisk } from '../../documentHistory'
 import { openMarkdownLink } from '../../markdownLink'
 import { assertFileAccess, grantFileAccess } from '../../security/fileAccess'
 import { rename as fsRename } from 'fs-extra'
@@ -194,14 +195,26 @@ const handleResponseForSave = async(
     if (expectedDiskMarkdown !== undefined && pathname && !saveAs) {
       const disk = await loadMarkdownFile(filePath, options.lineEnding === 'crlf' ? 'crlf' : 'lf')
       if (disk.markdown !== expectedDiskMarkdown && disk.markdown !== markdown) {
+        observeDisk(filePath, disk.markdown, 'external')
         win.webContents.send('annotamd::update-file', {
           type: 'change',
           change: { pathname, data: disk }
         })
         return
       }
+      if (disk.markdown !== markdown) recordVersion(filePath, disk.markdown, 'auto')
+    } else {
+      // Preserve the actual overwrite target, including Save As and a manual
+      // save over an externally changed file. A new file has no predecessor.
+      try {
+        const disk = await loadMarkdownFile(filePath, options.lineEnding === 'crlf' ? 'crlf' : 'lf')
+        if (disk.markdown !== markdown) recordVersion(filePath, disk.markdown, 'save')
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') log.warn('Cannot capture the previous file version')
+      }
     }
     await writeMarkdownFile(filePath, markdown, written as Parameters<typeof writeMarkdownFile>[2])
+    observeDisk(filePath, markdown, 'saved')
     const receipt = { pathname: pathname ?? '', markdown, options: written }
     // assertFileAccess resolves aliases (e.g. /var to /private/var). A
     // regular save must not switch document identity or its Agent session.
@@ -384,6 +397,7 @@ ipcMain.on('annotamd::rename', async(e, { id, pathname, newPathname }: RenamePay
         return
       }
 
+      moveVersions(pathname, newPathname)
       ipcMain.emit('window-change-file-path', win.id, newPathname, pathname)
       e.sender.send('annotamd::set-pathname', {
         id,
@@ -433,6 +447,7 @@ ipcMain.on(
           return
         }
 
+        moveVersions(pathname, filePath)
         ipcMain.emit('window-change-file-path', win.id, filePath, pathname)
         e.sender.send('annotamd::set-pathname', {
           id,

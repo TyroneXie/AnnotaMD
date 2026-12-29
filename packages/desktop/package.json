@@ -1,6 +1,6 @@
 {
   "name": "annotamd",
-  "version": "2.27.0",
+  "version": "2.28.0",
   "description": "AnnotaMD",
   "main": "./out/main/index.js",
   "author": {

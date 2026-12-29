@@ -1,6 +1,7 @@
 import type { LinkNavigation } from '@shared/types/files'
 import { t } from '../i18n'
 import path from 'path'
+import { observeDisk } from '../documentHistory'
 import { grantFileAccess } from '../security/fileAccess'
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import type { BrowserWindowConstructorOptions, IpcMainEvent } from 'electron'
@@ -591,6 +592,7 @@ class EditorWindow extends BaseWindow {
     const { pathname } = rawDocument
     grantFileAccess(browserWindow!.webContents, path.dirname(pathname))
 
+    observeDisk(pathname, rawDocument.markdown, 'reopened')
     // Listen for file changed.
     ipcMain.emit('watcher-watch-file', browserWindow, pathname)
 
@@ -658,6 +660,7 @@ class EditorWindow extends BaseWindow {
             autoNormalizeLineEndings
           )
             .then((rawDocument) => {
+              observeDisk(tab.pathname, rawDocument.markdown, 'reopened')
               if (rawDocument.markdown !== tab.markdown) {
                 // File has changed since it was last opened, if it is not saved, we should NOT override the buffer
                 if (tab.isSaved) {

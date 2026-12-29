@@ -1,3 +1,4 @@
+import { recordVersion } from '../documentHistory'
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { app, BrowserWindow } from 'electron'
@@ -62,6 +63,7 @@ export const getAiWorkspaceService = (): AiWorkspaceService => {
       databasePath,
       secrets
     }),
+    captureVersion: (path, markdown) => recordVersion(path, markdown, 'agent'),
     apiHost: new ApiAskHost(),
     piHost: new PiAgentHost({
       documentScopes: scopeService,

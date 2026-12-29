@@ -96,6 +96,7 @@ export interface AiWorkspaceServiceOptions {
   createId?: () => string
   documentScopes?: AiDocumentScopeController
   createMcpLaunchSpec?: AiMcpLaunchSpecFactory
+  captureVersion?: (path: string, markdown: string) => void
   prepareAgentRun?: () => Promise<void>
   documentTransactions?: AiDocumentTransactionProvider
   agentWorkspacePath?: string
@@ -173,6 +174,7 @@ const safeText = (value: unknown): string => {
 
 export class AiWorkspaceService {
   private readonly store: AiStore
+  private readonly captureVersion?: AiWorkspaceServiceOptions['captureVersion']
   private readonly apiHost: AiHost
   private readonly piHost: AiHost
   private readonly now: () => number
@@ -189,6 +191,7 @@ export class AiWorkspaceService {
   private readonly selectionRuns = new Map<string, { ownerId: number; controller: AbortController }>()
 
   constructor(options: AiWorkspaceServiceOptions) {
+    this.captureVersion = options.captureVersion
     this.store = options.store
     this.apiHost = options.apiHost
     this.piHost = options.piHost
@@ -720,6 +723,7 @@ export class AiWorkspaceService {
             })
             throw new Error('Save the current document before allowing a CLI Agent to modify it.')
           }
+          this.captureVersion?.(request.filePath, started.transaction.beforeMarkdown)
           runRequest = {
             ...request,
             markdown: started.transaction.beforeMarkdown,

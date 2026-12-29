@@ -1,3 +1,4 @@
+import type { GitVersion, HistoryLimits, VersionList, WatchedFolder } from './documentHistory'
 import type { AiSelectionRequest, AiSelectionResult } from './aiSelection'
 /**
  * IPC channel contract — single source of truth for renderer↔main messaging.
@@ -102,6 +103,18 @@ export interface LinkPreviewMetadata {
 // =================================================================
 
 export interface IpcInvokeChannels {
+  'annotamd::history:list': { args: [path: string]; ret: VersionList }
+  'annotamd::history:read': { args: [path: string, id: number | string]; ret: string }
+  'annotamd::history:git': { args: [path: string, offset: number]; ret: GitVersion[] }
+  'annotamd::history:settings': { args: []; ret: HistoryLimits }
+  'annotamd::history:folders': { args: []; ret: WatchedFolder[] }
+  'annotamd::history:add-folder': { args: []; ret: WatchedFolder[] }
+  'annotamd::history:remove-folder': { args: [path: string]; ret: WatchedFolder[] }
+  'annotamd::history:snapshot': {
+    args: [path: string, markdown: string, reason: 'manual' | 'external' | 'restore']
+    ret: number | null
+  }
+  'annotamd::history:configure': { args: [limits: HistoryLimits]; ret: void }
   'annotamd::ai::snapshot': { args: [request?: AiWorkspaceSnapshotRequest]; ret: AiWorkspaceSnapshot }
   'annotamd::ai::preferences:get': { args: []; ret: AiWorkspacePreferences }
   'annotamd::ai::preferences:save': {
@@ -399,6 +412,8 @@ export interface IpcMainEventChannels {
   'annotamd::cm-paste-as-plain-text': []
   'annotamd::current-language': [language: string]
   'annotamd::editor-ask-file-save': []
+  'annotamd::history:open': []
+  'annotamd::history:changed': [limits: HistoryLimits]
   'annotamd::editor-ask-file-save-as': []
   'annotamd::editor-close-tab': [tabId?: string]
   'annotamd::editor-edit-action': [action: string]

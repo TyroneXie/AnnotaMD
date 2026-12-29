@@ -165,10 +165,12 @@ import { useAnnotaMDCommentsStore, type AnnotaMDSelection } from '@/store/annota
 import { useLayoutStore } from '@/store/layout'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
+import { adjustTrailingNewlines } from '@/store/editorStateHelpers'
 import { SyntheticHistory, type IFileHistoryLike } from './syntheticHistory'
 import {
   AGENT_DOCUMENT_TRANSACTION_EVENT,
   AgentDocumentTurnController,
+  replaceAgentDocumentMarkdownInEditor,
   createAgentDocumentUri,
   type AgentDocumentEditorContext,
   type AgentDocumentTransactionEvent
@@ -2196,6 +2198,20 @@ const getAgentDocumentEditorContext = (): AgentDocumentEditorContext | null => {
     }
   }
 }
+
+function restoreVersion (markdown: string): boolean {
+  const context = getAgentDocumentEditorContext()
+  const target = context?.getCurrentDocument()
+  const file = currentFile.value
+  if (!context || !target || !file || sourceCode.value) return false
+  // Do not silently reformat unrelated parts of a historical document.
+  const normalized = context.normalizeMarkdown(markdown)
+  if (adjustTrailingNewlines(normalized, file.trimTrailingNewline) !== markdown) return false
+  const result = replaceAgentDocumentMarkdownInEditor(target, context.getMarkdown(), normalized, context)
+  return result.status === 'applied' && result.changed
+}
+
+defineExpose({ restoreVersion })
 
 const handleAgentDocumentTransaction = (payload: unknown): void => {
   const event = payload as Partial<AgentDocumentTransactionEvent> | null

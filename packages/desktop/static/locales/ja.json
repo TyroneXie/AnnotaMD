@@ -1,4 +1,7 @@
 {
+  "documentHistory": {
+    "title": "ドキュメントの履歴"
+  },
   "menu": {
     "counter": {
       "words": "単語数",

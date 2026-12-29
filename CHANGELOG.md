@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.28.0 - 2026-12-29
+
+### Added
+
+- Open File → Document history to compare the current text with a local snapshot or a Git commit. Restore a single change or the whole document, with a backup before each restore.
+- Capture text before saves, external reloads and Agent runs. Reopen a changed document to recover the last known copy, or watch selected folders to track closed Markdown files while AnnotaMD is running.
+- Manage local history, retention limits and watched folders in Settings → General. Recording is on by default, with a 30-day and 256 MiB limit. Folder monitoring is opt-in.
+
+### Fixed
+
+- Replacing or undoing large amounts of text in source mode preserves the original line order.
+
 ## 2.27.0 - 2026-12-29
 
 ### Added

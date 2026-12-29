@@ -1,3 +1,4 @@
+import { registerHistoryHandlers } from '../documentHistory'
 import { registerBootInfo } from './bootInfo'
 import { registerFsHandlers } from './fs'
 import { registerPathHandlers } from './paths'
@@ -27,6 +28,7 @@ export const registerSandboxIpcHandlers = (): void => {
   registerCmdHandlers()
   registerI18nHandlers()
   registerCommentHandlers()
+  registerHistoryHandlers()
   registerMcpClientHandlers()
   registerAgentTurnHandlers()
   registerAiWorkspaceHandlers()

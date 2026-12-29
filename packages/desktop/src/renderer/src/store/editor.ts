@@ -398,6 +398,11 @@ export const useEditorStore = defineStore('editor', {
         return
       }
 
+      if (tab.pathname && tab.markdown !== markdown) {
+        void window.electron.ipcRenderer.invoke('annotamd::history:snapshot', tab.pathname, tab.markdown, 'external')
+          .catch(() => console.warn('Could not capture the version before reload'))
+      }
+
       // Backup few entries that we need to restore later.
       const oldId = tab.id
       const oldNotifications = tab.notifications

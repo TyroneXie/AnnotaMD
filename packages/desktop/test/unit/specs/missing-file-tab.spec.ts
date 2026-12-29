@@ -17,13 +17,13 @@ vi.hoisted(() => {
     window?: {
       path?: { sep: string; dirname: (path: string) => string }
       fileUtils?: { isSamePathSync: (a: string, b: string) => boolean }
-      electron?: { ipcRenderer: { send: (...args: unknown[]) => void; on: Mock } }
+      electron?: { ipcRenderer: { send: (...args: unknown[]) => void; on: Mock; invoke: Mock } }
     }
   }
   w.window ??= {}
   w.window.path ??= { sep: '/', dirname: (path: string) => path }
   w.window.fileUtils ??= { isSamePathSync: (a, b) => a === b }
-  w.window.electron ??= { ipcRenderer: { send: () => {}, on: vi.fn() } }
+  w.window.electron ??= { ipcRenderer: { send: () => {}, on: vi.fn(), invoke: vi.fn(async() => 1) } }
 })
 
 vi.mock('@/services/notification', () => ({
@@ -114,6 +114,9 @@ describe('missing file tab state', () => {
       }
     })
 
+    expect(window.electron.ipcRenderer.invoke).toHaveBeenCalledWith(
+      'annotamd::history:snapshot', '/x/a.md', 'hello', 'external'
+    )
     expect(tab.markdown).toBe('rewritten by agent')
     expect(tab.isMissingOnDisk).toBe(false)
     expect(tab.isSaved).toBe(true)

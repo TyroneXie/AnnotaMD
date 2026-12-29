@@ -120,7 +120,12 @@ const router = createRouter({
   history: createWebHashHistory(),
   // it seems like something might have changed in vue-router? it uses the full "file path" instead of
   // links like /editor if we use the old createWebHistory()
-  routes: routes(envType)
+  routes: routes(envType),
+  scrollBehavior(to) {
+    if (to.name === 'general' && to.hash === '#document-history') {
+      document.getElementById('document-history')?.scrollIntoView({ block: 'start' })
+    }
+  }
 })
 
 app.use(router)

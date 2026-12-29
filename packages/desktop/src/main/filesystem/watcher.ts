@@ -5,6 +5,7 @@ import chokidar, { type FSWatcher } from 'chokidar'
 import { exists } from 'common/filesystem'
 import { hasMarkdownExtension, checkPathExcludePattern } from 'common/filesystem/paths'
 import { getUniqueId } from '../utils'
+import { observeDisk } from '../documentHistory'
 import { loadMarkdownFile } from '../filesystem/markdown'
 import { isLinux, isOsx } from '../config'
 import type { BrowserWindow } from 'electron'
@@ -83,6 +84,7 @@ const add = async(
           trimTrailingNewline,
           autoNormalizeLineEndings
         )
+        observeDisk(pathname, data.markdown, 'external')
         file.data = data
       } catch (err) {
         win.webContents.send('annotamd::show-notification', {
@@ -142,6 +144,7 @@ const change = async(
         loadMarkdownFile(pathname, endOfLine, autoGuessEncoding, trimTrailingNewline, autoNormalizeLineEndings),
         fsPromises.stat(pathname)
       ])
+      observeDisk(pathname, data.markdown, 'external')
       const file = { pathname, data, mtimeMs: stats.mtimeMs }
       win.webContents.send('annotamd::update-file', {
         type: 'change',

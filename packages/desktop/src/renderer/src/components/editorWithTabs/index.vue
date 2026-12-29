@@ -6,6 +6,7 @@
     <tabs :show-tabs="showTabBar" />
     <div class="container">
       <editor
+        ref="visual"
         :markdown="markdown"
         :cursor="cursor"
         :text-direction="textDirection"
@@ -13,24 +14,28 @@
       />
       <source-code
         v-if="sourceCode"
+        ref="source"
         :markdown="markdown"
         :muya-index-cursor="muyaIndexCursor"
         :text-direction="textDirection"
       />
     </div>
     <tab-notifications />
+    <document-history :restore="restore" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { useLayoutStore } from '@/store/layout'
 import { storeToRefs } from 'pinia'
+import { ref } from 'vue'
+import DocumentHistory from './DocumentHistory.vue'
 import Tabs from './tabs.vue'
 import Editor from './editor.vue'
 import SourceCode from './sourceCode.vue'
 import TabNotifications from './notifications.vue'
 
-defineProps<{
+const props = defineProps<{
   markdown: string
   // `cursor` originates as `IFileState.cursor` which is `unknown`
   // (see src/shared/types/files.ts); align here instead of forcing every
@@ -42,6 +47,11 @@ defineProps<{
   textDirection: string
   platform: string
 }>()
+
+const visual = ref<InstanceType<typeof Editor>>()
+const source = ref<InstanceType<typeof SourceCode>>()
+const restore = (markdown: string) =>
+  (props.sourceCode ? source.value : visual.value)?.restoreVersion(markdown) ?? false
 
 const { effectiveSideBarWidth } = storeToRefs(useLayoutStore())
 </script>

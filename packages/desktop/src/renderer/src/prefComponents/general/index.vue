@@ -16,6 +16,8 @@
       </template>
     </compound>
 
+    <history-settings />
+
     <compound>
       <template #head>
         <h6 class="title">
@@ -158,6 +160,7 @@ import Bool from '../common/bool/index.vue'
 import { isOsx } from '@/util'
 import AppUpdateControl from '@/components/appUpdate/AppUpdateControl.vue'
 
+import HistorySettings from './HistorySettings.vue'
 import { getTitleBarStyleOptions } from './config'
 
 const { t } = useI18n()

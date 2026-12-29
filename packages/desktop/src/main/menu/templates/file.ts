@@ -1,4 +1,4 @@
-import { app, type BrowserWindow, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, type MenuItemConstructorOptions } from 'electron'
 import * as actions from '../actions/file'
 import { userSetting } from '../actions/annotamd'
 import { isOsx } from '../../config'
@@ -114,6 +114,13 @@ export default function(
       accelerator: keybindings.getAccelerator('file.save-as') ?? undefined,
       click(_menuItem, browserWindow) {
         actions.saveAs(browserWindow as BrowserWindow | undefined)
+      }
+    },
+    {
+      id: 'documentHistory',
+      label: t('documentHistory.title'),
+      click(_menuItem, browserWindow) {
+        if (browserWindow instanceof BrowserWindow) browserWindow.webContents.send('annotamd::history:open')
       }
     },
     {

@@ -1,4 +1,7 @@
 {
+  "documentHistory": {
+    "title": "文件版本歷史"
+  },
   "menu": {
     "counter": {
       "words": "字數",

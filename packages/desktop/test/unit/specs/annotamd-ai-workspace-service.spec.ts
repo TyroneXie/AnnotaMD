@@ -94,7 +94,9 @@ const setup = (options: {
     forgetRun: vi.fn(),
     request: vi.fn()
   }
+  const captureVersion = vi.fn()
   const service = new AiWorkspaceService({
+    captureVersion,
     store: new AiStore({ databasePath: join(directory, 'ai.sqlite'), secrets: new Secrets() }),
     apiHost,
     piHost: Object.assign(cliHost, { getReadiness: options.piReadiness }),
@@ -111,7 +113,7 @@ const setup = (options: {
     id: 5,
     send: (_channel: 'annotamd::ai::event', event: AiWorkspaceEvent) => events.push(event)
   }
-  return { service, apiHost, cliHost, events, scopes, transactions, owner }
+  return { service, apiHost, cliHost, events, scopes, transactions, owner, captureVersion }
 }
 
 afterEach(() => {
@@ -911,7 +913,7 @@ describe('AnnotaMD AI workspace service', () => {
   })
 
   it('uses the live Muya checkpoint when the sidebar document snapshot is stale', async() => {
-    const { service, scopes, transactions, owner } = setup()
+    const { service, captureVersion, scopes, transactions, owner } = setup()
     const filePath = join(directories.at(-1)!, 'live.md')
     writeFileSync(filePath, 'live\n', 'utf8')
     transactions.getRunTransaction.mockReturnValue(undefined)
@@ -951,6 +953,7 @@ describe('AnnotaMD AI workspace service', () => {
       documentDirty: false
     })
 
+    expect(captureVersion).toHaveBeenCalledWith(filePath, 'live\n')
     expect(transactions.request).toHaveBeenCalledWith(expect.any(Number), expect.not.objectContaining({
       action: 'begin',
       expectedMarkdown: expect.anything()

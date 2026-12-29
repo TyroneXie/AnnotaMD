@@ -45,6 +45,10 @@ const routes = (type: string | null | undefined): RouteRecordRaw[] => [
         name: 'general'
       },
       {
+        path: 'history',
+        redirect: { name: 'general', hash: '#document-history' }
+      },
+      {
         path: 'editor',
         component: Editing,
         name: 'editor'

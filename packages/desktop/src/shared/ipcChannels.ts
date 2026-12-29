@@ -2,6 +2,15 @@
 import type { IpcInvokeChannels, IpcSendChannels, IpcSyncChannels, IpcMainEventChannels } from './types/ipc'
 
 export const INVOKE_CHANNELS: ReadonlySet<string> = new Set([
+  'annotamd::history:list',
+  'annotamd::history:read',
+  'annotamd::history:git',
+  'annotamd::history:settings',
+  'annotamd::history:folders',
+  'annotamd::history:add-folder',
+  'annotamd::history:remove-folder',
+  'annotamd::history:snapshot',
+  'annotamd::history:configure',
   'annotamd::ai::snapshot',
   'annotamd::ai::preferences:get',
   'annotamd::ai::preferences:save',
@@ -178,6 +187,8 @@ export const EVENT_CHANNELS: ReadonlySet<string> = new Set([
   'annotamd::cm-paste-as-plain-text',
   'annotamd::current-language',
   'annotamd::editor-ask-file-save',
+  'annotamd::history:open',
+  'annotamd::history:changed',
   'annotamd::editor-ask-file-save-as',
   'annotamd::editor-close-tab',
   'annotamd::editor-edit-action',

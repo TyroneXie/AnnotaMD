@@ -6,7 +6,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, shallowRef, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import type { RevealLink } from '@/util/documentLinks'
 import { useEditorStore } from '@/store/editor'
 import { usePreferencesStore } from '@/store/preferences'
@@ -39,7 +39,9 @@ const preferencesStore = usePreferencesStore()
 
 const sourceCodeContainer = ref<HTMLDivElement | null>(null)
 
-const editor = ref<CMInstance>(null)
+// CodeMirror compares B-tree nodes by identity when splitting large edits.
+// Deep Vue proxies can reorder chunks during a whole-document replacement.
+const editor = shallowRef<CMInstance>(null)
 const commitTimer = ref<ReturnType<typeof setTimeout> | null>(null)
 const viewDestroyed = ref(false)
 const tabId = ref<string | null>(null)
@@ -301,6 +303,16 @@ const saveContent = (cm: CMInstance) => {
     }
   }
 }
+
+function restoreVersion (markdown: string): boolean {
+  const cm = editor.value
+  if (!cm || !sourceCode.value || tabId.value !== currentTab.value?.id) return false
+  cm.replaceRange(markdown, { line: 0, ch: 0 }, cm.posFromIndex(cm.getValue().length), 'restoreVersion')
+  saveContent(cm)
+  return true
+}
+
+defineExpose({ restoreVersion })
 
 const listenChange = () => {
   editor.value.on('cursorActivity', (cm: CMInstance) => {
