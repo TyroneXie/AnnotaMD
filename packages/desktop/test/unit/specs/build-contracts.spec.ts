@@ -124,3 +124,38 @@ describe('reproducible build contracts', () => {
     expect(execute.mock.calls[0]?.[2]).not.toHaveProperty('shell')
   })
 })
+
+describe('release asset validation', () => {
+  it('requires manual installers, versioned application updates and their checksums', () => {
+    const dir = mkdtempSync(resolve(tmpdir(), 'annotamd-assets-'))
+    const version = JSON.parse(readFileSync(resolve(root, 'packages/desktop/package.json'), 'utf8')).version as string
+    const verify = (...args: string[]) => spawnSync(process.execPath,
+      ['scripts/verifyReleaseAssets.mjs', dir, ...args], { cwd: root, encoding: 'utf8' })
+    try {
+      const names = ['latest.yml', 'latest-linux.yml', 'latest-mac.yml',
+        ...['AppImage', 'deb', 'rpm'].map(ext => `annotamd-linux-${version}.${ext}`)]
+      for (const arch of ['x64', 'arm64']) {
+        names.push(`annotamd-win-${arch}-${version}-setup.exe`)
+        for (const ext of ['dmg', 'zip']) names.push(`annotamd-mac-${arch}-${version}.${ext}`)
+      }
+      const release = () => verify('release', 'v' + version)
+      const checksum = createHash('sha256').update('fixture').digest('hex')
+      const sums = resolve(dir, 'SHA256SUMS.txt')
+      for (const name of names) writeFileSync(resolve(dir, name), 'fixture')
+      writeFileSync(sums, names.map(name => checksum + '  ' + name).join('\n'))
+      expect(release().status).toBe(0)
+      expect(verify('macos', 'x64').status).toBe(0)
+      expect(verify('windows', 'arm64').status).toBe(0)
+      expect(verify('linux').status).toBe(0)
+      expect(verify('release', 'v0.0.0').status).not.toBe(0)
+      for (const name of names.filter(name => /\.(deb|rpm|dmg)$/.test(name))) {
+        const path = resolve(dir, name)
+        writeFileSync(path, '')
+        expect(release().stderr).toContain('Missing or empty release asset: ' + name)
+        writeFileSync(path, 'fixture')
+      }
+      writeFileSync(sums, '')
+      expect(release().stderr).toContain('Missing SHA-256 entry')
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+})

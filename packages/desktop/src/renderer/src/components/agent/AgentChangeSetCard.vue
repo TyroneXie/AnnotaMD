@@ -40,11 +40,13 @@
     </p>
 
     <p
-      v-if="changeSet.status === 'conflicted'"
+      v-if="changeSet.status === 'conflicted' || (changeSet.status === 'applied-unreviewed' && changeSet.message)"
       class="annotamd-agent-change-set-conflict"
       role="alert"
     >
-      {{ changeSet.message || t('annotamd.agentWorkspace.changeSet.conflictedDescription') }}
+      {{ changeSet.message === 'agent-user-edits-overlap'
+        ? t('annotamd.agentWorkspace.changeSet.conflictedDescription')
+        : changeSet.message || t('annotamd.agentWorkspace.changeSet.conflictedDescription') }}
     </p>
     <p
       v-if="error"

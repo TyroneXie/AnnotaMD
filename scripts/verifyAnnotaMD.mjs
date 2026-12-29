@@ -156,6 +156,11 @@ const testPacks = {
       'test/unit/specs/mac-bundle-installer.spec.ts',
       'test/unit/specs/annotamd-preference-style.spec.ts',
       'test/unit/specs/auto-save-default.spec.ts',
+      'test/unit/specs/flush-before-save.spec.ts',
+      'test/unit/specs/source-mode-dirty.spec.ts',
+      'test/unit/specs/missing-file-tab.spec.ts',
+      'test/unit/specs/save-safety.spec.ts',
+      'test/unit/specs/close-safety.spec.ts',
       'test/unit/specs/empty-state-open-file.spec.ts',
       'test/unit/specs/file-change-content-check.spec.ts',
       'test/unit/specs/macos-installer-volumes.spec.ts',
@@ -221,7 +226,7 @@ if (selectedPacks.includes('comments')) {
   })
 }
 
-if (selectedPacks.includes('agent')) {
+if (selectedPacks.includes('agent') && !selectedPacks.includes('comments')) {
   checks.push({
     label: 'MCP document Agent workflow tests',
     command: 'npm',

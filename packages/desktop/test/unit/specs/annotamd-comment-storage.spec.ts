@@ -138,6 +138,22 @@ describe('AnnotaMD SQLite comment storage', () => {
     service.close()
   })
 
+  it('checks identity before purging a temporarily unavailable file', () => {
+    const directory = createTempDirectory()
+    const filePath = join(directory, 'restored.md')
+    writeFileSync(filePath, 'same')
+    let now = 1
+    const db = new CommentService({ databasePath: join(directory, 'db'), now: () => now, missingRetentionMs: 10 })
+    db.replace({ filePath, markdown: 'same', expectedRevision: 0, comments: [selectionComment(filePath)] })
+    renameSync(filePath, filePath + '.bak')
+    expect(db.listComments(filePath)).toBeNull()
+    renameSync(filePath + '.bak', filePath)
+    now += 20
+    expect(db.load(filePath, 'same').comments).toHaveLength(1)
+    expect(db.getComments(['comment-1', 'missing', 'comment-1']).comments).toHaveLength(2)
+    db.close()
+  })
+
   it('hides deleted documents immediately and removes them after seven days', () => {
     const directory = createTempDirectory()
     const filePath = join(directory, 'document.md')
@@ -207,6 +223,31 @@ describe('AnnotaMD SQLite comment storage', () => {
       comments: [{ lastAuthor: 'agent', messageCount: 2 }]
     })
     service.close()
+  })
+
+  it('batches thread reads, retaining request order and refusing mixed documents', () => {
+    const directory = createTempDirectory()
+    const db = new CommentService({ databasePath: join(directory, 'comments.sqlite') })
+    const add = (name: string, ids: string[]) => {
+      const filePath = join(directory, name)
+      writeFileSync(filePath, 'same')
+      db.replace({
+        filePath,
+        markdown: 'same',
+        expectedRevision: 0,
+        comments: ids.map(id => ({ ...selectionComment(filePath), id }))
+      })
+    }
+    add('a.md', ['a', 'b', 'c'])
+    add('other.md', ['other'])
+    db.reply('b', 'second', 'agent', 1)
+    const requested = ['c', 'b', 'missing', 'a']
+    const batch = db.getComments(requested)
+    expect(batch.comments.map(item => item.id)).toEqual(['c', 'b', 'a'])
+    expect(batch.comments[1]?.replies[0]?.body).toBe('second')
+    expect(batch.missingCommentIds).toEqual(['missing'])
+    expect(() => db.getComments(['a', 'other'])).toThrow('same Markdown file')
+    db.close()
   })
 
   it('purges resolved comments and their replies when the database is reopened', () => {

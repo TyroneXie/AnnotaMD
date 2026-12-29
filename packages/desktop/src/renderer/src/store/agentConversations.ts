@@ -230,10 +230,12 @@ export const useAgentConversationsStore = defineStore('agentConversations', {
       try {
         const snapshot = await window.electron.ipcRenderer.invoke(
           'annotamd::ai::snapshot',
-          this.documentUri === undefined ? undefined : {
-            documentUri: this.documentUri,
-            ...(this.initialized ? { conversationId: selectedId } : {})
-          }
+          this.documentUri === undefined
+            ? undefined
+            : {
+              documentUri: this.documentUri,
+              ...(this.initialized ? { conversationId: selectedId } : {})
+            }
         )
         if (view !== this.documentView) return
         if (selectedId === this.activeId) this.applySnapshot(snapshot)

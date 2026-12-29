@@ -3,10 +3,7 @@ import { assertFileAccess } from '../security/fileAccess'
 import type { BrowserWindow as IBrowserWindow } from 'electron'
 import log from 'electron-log'
 import { TypedEmitter } from '@shared/types/typedEmitter'
-import Watcher, {
-  WATCHER_STABILITY_THRESHOLD,
-  WATCHER_STABILITY_POLL_INTERVAL
-} from '../filesystem/watcher'
+import Watcher from '../filesystem/watcher'
 import { onInternalChannel } from '../utils/internalIpc'
 import type BaseWindow from '../windows/base'
 import type Preference from '../preferences'
@@ -387,8 +384,12 @@ class WindowManager extends TypedEmitter<WindowManagerEvents> {
     })
 
     // Force close a BrowserWindow
-    ipcMain.on('annotamd::close-window', (e) => {
+    ipcMain.on('annotamd::close-window', (e, cancelled?: boolean) => {
       const win = BrowserWindow.fromWebContents(e.sender)
+      if (cancelled) {
+        if (win) ipcMain.emit('annotamd::window-close-cancelled', win.id)
+        return
+      }
       // Before closing, update the buffer store if needed
       this.editorBufferStore.handleClose(
         (win as unknown as { restoreBufferId?: string })?.restoreBufferId,
@@ -470,12 +471,6 @@ class WindowManager extends TypedEmitter<WindowManagerEvents> {
         editor.changeOpenedFilePath(pathname, oldPathname)
       }
     )
-
-    onInternalChannel('window-file-saved', (windowId: number, pathname: string) => {
-      // A changed event is emitted earliest after the stability threshold.
-      const duration = WATCHER_STABILITY_THRESHOLD + WATCHER_STABILITY_POLL_INTERVAL * 2
-      this._watcher.ignoreChangedEvent(windowId, pathname, duration)
-    })
 
     onInternalChannel('window-close-by-id', (id: number) => {
       this.forceCloseById(id)

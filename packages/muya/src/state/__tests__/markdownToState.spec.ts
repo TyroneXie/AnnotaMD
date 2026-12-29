@@ -465,3 +465,16 @@ describe('markdownToState — HTML block vs single-image paragraph', () => {
         expect(states[0].text).toContain('</details>');
     });
 });
+
+describe('fenced block metadata and safe delimiters', () => {
+    it.each([
+        '```mermaid {#fig-a}\ngraph TD\nA-->B\n```\n',
+        '````mermaid\nA\n```\nB\n````\n',
+        '~~~js title=`sample`\nconst x = 2\n~~~\n',
+        '~~~~plantuml {#uml}\nA\n~~~\nB\n~~~~\n',
+    ])('preserves %s across two saves', (markdown) => {
+        const round = (value: string) => new ExportMarkdown().generate(new MarkdownToState().generate(value));
+        expect(round(markdown)).toBe(markdown);
+        expect(round(round(markdown))).toBe(markdown);
+    });
+});

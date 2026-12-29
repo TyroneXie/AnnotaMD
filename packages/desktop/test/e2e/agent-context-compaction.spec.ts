@@ -5,6 +5,8 @@ import { join, resolve } from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { expectNoRendererErrors, launchElectron, sendIpcToRenderer, waitForEditor } from './helpers'
 
+import type { MuyaElement } from './editor-elements'
+
 interface ModelMessage {
   role: string
   content?: unknown
@@ -56,31 +58,37 @@ test('compacts a real Pi turn, applies its edit once, and resumes after Electron
     } else if (current.includes(overflowingInput) || current.includes(oversized) ||
       (messages.at(-1)?.role === 'tool' && ++toolFollowUps === 1)) {
       response.writeHead(400, { 'Content-Type': 'application/json' })
-      response.end(JSON.stringify({ error: {
-        message: 'This model has a maximum context length of 128000 tokens.',
-        code: 'context_length_exceeded',
-        type: 'invalid_request_error'
-      } }))
+      response.end(JSON.stringify({
+        error: {
+          message: 'This model has a maximum context length of 128000 tokens.',
+          code: 'context_length_exceeded',
+          type: 'invalid_request_error'
+        }
+      }))
       return
     } else if (current.includes(editPrompt)) {
       editCalls += 1
       finishReason = 'tool_calls'
-      delta = { tool_calls: [{
-        index: 0,
-        id: 'call_qa_edit_once',
-        type: 'function',
-        function: {
-          name: 'edit',
-          arguments: JSON.stringify({ path: documentPath, edits: [{ oldText: oldLine, newText: newLine }] })
-        }
-      }] }
+      delta = {
+        tool_calls: [{
+          index: 0,
+          id: 'call_qa_edit_once',
+          type: 'function',
+          function: {
+            name: 'edit',
+            arguments: JSON.stringify({ path: documentPath, edits: [{ oldText: oldLine, newText: newLine }] })
+          }
+        }]
+      }
     } else if (current.includes(thresholdPrompt)) {
       promptTokens = 124000
       delta = { content: 'Answered before reaching the context limit.' }
     } else if (current.includes(shortened)) {
-      delta = { content: JSON.stringify(messages).includes(oversized)
-        ? 'The failed context still reached the model'
-        : 'Accepted the shorter version.' }
+      delta = {
+        content: JSON.stringify(messages).includes(oversized)
+          ? 'The failed context still reached the model'
+          : 'Accepted the shorter version.'
+      }
     } else if (current.includes(followUp)) {
       delta = { content: JSON.stringify(messages).includes(summarized) ? reference : 'Project code unavailable' }
     } else if (messages.at(-1)?.role === 'tool') {
@@ -90,7 +98,10 @@ test('compacts a real Pi turn, applies its edit once, and resumes after Electron
     }
     response.writeHead(200, { 'Content-Type': 'text/event-stream' })
     const record = (delta: Record<string, unknown>, reason: string | null) => ({
-      id: 'chatcmpl-qa-context', created: 1, object: 'chat.completion.chunk', model: 'qa-context-model',
+      id: 'chatcmpl-qa-context',
+      created: 1,
+      object: 'chat.completion.chunk',
+      model: 'qa-context-model',
       choices: [{ index: 0, delta, finish_reason: reason }]
     })
     response.write('data: ' + JSON.stringify(record({ role: 'assistant', ...delta }, null)) + '\n\n')
@@ -114,7 +125,10 @@ test('compacts a real Pi turn, applies its edit once, and resumes after Electron
     }))
     writeFileSync(join(userDataDir, 'pi-provider.json'), JSON.stringify({
       providers: [{
-        id: 'qa-context', name: 'Local context test', kind: 'openai', enabled: true,
+        id: 'qa-context',
+        name: 'Local context test',
+        kind: 'openai',
+        enabled: true,
         baseUrl: 'http://127.0.0.1:' + address.port + '/v1',
         models: [{ id: 'qa-context-model', enabled: true }]
       }],
@@ -169,9 +183,39 @@ test('compacts a real Pi turn, applies its edit once, and resumes after Electron
     await expect(pane.getByTestId('ai-compacting')).toHaveCount(0)
     await expect(pane.locator('.annotamd-agent-error')).toHaveCount(0)
     await expect(pane.getByTestId('ai-change-set-card')).toHaveCount(1)
-    await pane.getByTestId('ai-change-set-keep').click()
     await expect(page.locator('.editor-component')).toContainText(newLine)
     await expect.poll(() => readFileSync(documentPath, 'utf8').split(newLine).length - 1).toBe(1)
+    // Edit inside the Agent replacement. A rejected rollback must preserve
+    // the manual edit and still offer a way to finish reviewing this turn.
+    const line = page.locator('.mu-paragraph-content').filter({ hasText: newLine })
+    await line.scrollIntoViewIfNeeded()
+    await line.evaluate(element => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+      let text = walker.nextNode() as Text | null
+      while (text && !text.data.includes('QA edited')) text = walker.nextNode() as Text | null
+      if (!text) throw new Error('Agent replacement not rendered')
+      const muya = (element as MuyaElement).__MUYA_BLOCK__.muya
+      muya.domNode.focus({ preventScroll: true })
+      const range = document.createRange()
+      range.setStart(text, 3)
+      range.setEnd(text, 9)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      const selection = muya.editor.selection.getSelection()
+      if (!selection) throw new Error('No editor selection')
+      muya.editor.selection.setSelection(selection.anchor, selection.focus)
+      document.dispatchEvent(new Event('selectionchange'))
+      element.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true }))
+    })
+    await page.keyboard.insertText('manual')
+    await expect.poll(() => readFileSync(documentPath, 'utf8')).toContain('QA manual sentence.')
+    await pane.getByTestId('ai-change-set-rollback').click()
+    await expect(pane.locator('.annotamd-agent-change-set-conflict')).toBeVisible()
+    await pane.getByTestId('ai-change-set-keep').click()
+    await expect(pane.getByTestId('ai-change-set-keep')).toHaveCount(0)
+    await expect(page.locator('.editor-component')).toContainText('QA manual sentence.')
+    await send(page, 'Confirm after resolving the overlap.')
+    await expect(pane.locator('.annotamd-agent-message.is-assistant').last()).toContainText('Project code recorded.')
     expect(editCalls).toBe(1)
     expect(summaryCalls).toBe(1)
     expect(toolFollowUps).toBe(2)

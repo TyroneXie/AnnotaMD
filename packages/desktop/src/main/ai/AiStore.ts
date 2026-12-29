@@ -1,6 +1,6 @@
 import type { AiApiAuthMethod, AiApiStyle } from '@shared/types/aiWorkspace'
 import { randomUUID } from 'node:crypto'
-import { isAbsolute } from 'node:path'
+import { isAbsolute, relative, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type {
   AiConfigInput,
@@ -443,11 +443,15 @@ export class AiStore {
     if (!lastId) return
     this.db.exec('BEGIN')
     try {
-      this.db.prepare(`
-        UPDATE ai_conversations
-        SET document_uri = ?, workspace_path = COALESCE(workspace_path, ?)
-        WHERE document_uri = ?
-      `).run(fileUri, workspacePath, untitledUri)
+      const chats = this.db.prepare('SELECT id, workspace_path FROM ai_conversations WHERE document_uri = ?')
+        .all(untitledUri) as Array<{ id: string; workspace_path: string | null }>
+      const link = this.db.prepare('UPDATE ai_conversations SET document_uri = ?, workspace_path = ? WHERE id = ?')
+      for (const chat of chats) {
+        const root = chat.workspace_path
+        const suffix = root ? relative(root, workspacePath) : ''
+        const sameProject = root && !isAbsolute(suffix) && suffix !== '..' && !suffix.startsWith('..' + sep)
+        link.run(fileUri, sameProject ? root : workspacePath, chat.id)
+      }
       this.setActiveConversationId(lastId, fileUri)
       this.setActiveConversationId(undefined, untitledUri)
       this.db.exec('COMMIT')

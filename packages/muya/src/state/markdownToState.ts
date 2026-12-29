@@ -343,9 +343,9 @@ export class MarkdownToState {
                 // marked >=17 appends a trailing newline to indented code text
                 // (fenced text has none); strip it so indented blocks round-trip.
                 const codeText = codeBlockStyle === 'indented' ? text.replace(/\n$/, '') : text;
-                const fenceLength = /^ {0,3}([`~]{3,})/.exec(raw)?.[1].length;
+                const fence = /^ {0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
                 parentList[0].push(
-                    this._buildCodeState(codeText, infoString, codeBlockStyle, trimUnnecessaryCodeBlockEmptyLines, fenceLength),
+                    this._buildCodeState(codeText, infoString, codeBlockStyle, trimUnnecessaryCodeBlockEmptyLines, fence),
                 );
                 break;
             }
@@ -476,7 +476,7 @@ export class MarkdownToState {
         infoString: string,
         codeBlockStyle: 'indented' | undefined,
         trimUnnecessaryCodeBlockEmptyLines: boolean,
-        fenceLength?: number,
+        fence?: string,
     ): TState {
         // Keep the whole info string; the language for highlighting / diagram
         // detection is its first word (CommonMark §4.5).
@@ -492,6 +492,10 @@ export class MarkdownToState {
             value = value.replace(/\n+$/, '').replace(/^\n+/, '');
         }
 
+        const delimiter = {
+            ...(fence && fence.length > 3 ? { fenceLength: fence.length } : {}),
+            ...(fence?.startsWith('~') ? { tildeFence: true } : {}),
+        };
         const diagramMatch = /^(mermaid|vega-lite|plantuml|flowchart|sequence)$/.exec(lang);
         if (diagramMatch) {
             const diagramType = diagramMatch[1] as 'mermaid' | 'vega-lite' | 'plantuml' | 'flowchart' | 'sequence';
@@ -500,6 +504,8 @@ export class MarkdownToState {
                 text: value,
                 meta: {
                     type: diagramType,
+                    ...delimiter,
+                    ...(info === lang ? {} : { info }),
                     lang: diagramType === 'vega-lite' ? 'json' : 'yaml',
                 },
             };
@@ -519,7 +525,7 @@ export class MarkdownToState {
                 // The full info string verbatim (empty for indented blocks); the
                 // language is its first word — see `firstWordOfInfo`.
                 lang: info,
-                ...(isFenced && fenceLength && fenceLength > 3 ? { fenceLength } : {}),
+                ...(isFenced ? delimiter : {}),
             },
             text: value,
         };

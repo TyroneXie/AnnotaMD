@@ -1116,6 +1116,9 @@
     },
     "comments": {
       "title": "批注",
+      "saveFailed": "批注未保存，草稿保留在本窗口。",
+      "saveConflict": "另一处也修改了这条批注。请先复制要保留的内容。",
+      "discardAndReload": "放弃本地批注更改并重新加载",
       "titleWithCount": "批注（{count}）",
       "pendingSummary": "{count} 条待处理",
       "closePane": "关闭批注栏",
@@ -1398,6 +1401,8 @@
       "exportSuccessTitle": "导出成功",
       "exportSuccessMessage": "已成功导出“{name}”！",
       "fileRemovedOnDisk": "“{name}” 已在磁盘上被删除。",
+      "reloadConflict": "“{name}” 已在磁盘上更改，自动保存已暂停。要放弃本地编辑并重新加载吗？关闭提示可继续编辑并手动保存。",
+      "compareDisk": "查看差异（− 编辑器，+ 磁盘）",
       "fileChangedOnDisk": "“{name}” 已在磁盘上发生变更。是否重新加载？"
     }
   },

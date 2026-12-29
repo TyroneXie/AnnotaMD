@@ -363,7 +363,7 @@ export default class ExportMarkdown {
         const { type, lang } = meta;
 
         if (type === 'fenced') {
-            const fence = '`'.repeat(this._codeFenceLength(text, meta.fenceLength));
+            const fence = this._codeFence(text, lang, meta);
             result.push(`${indent}${lang ? `${fence}${lang}\n` : `${fence}\n`}`);
             textList.forEach((text) => {
                 result.push(`${indent}${text}\n`);
@@ -379,18 +379,18 @@ export default class ExportMarkdown {
         return result.join('');
     }
 
-    // The opening fence must be longer than any all-backtick line in the body
-    // (else that line closes the block early), at least as long as the original
-    // fence, and never shorter than the markdown minimum of 3.
-    private _codeFenceLength(text: string, stored?: number): number {
-        let longestInterior = 0;
+    private _codeFence(text: string, info: string, meta: { fenceLength?: number; tildeFence?: boolean }) {
+        // Backticks in the info string require a tilde fence. The body may
+        // itself contain a closing delimiter, including in diagram source.
+        const marker = meta.tildeFence || info.includes('`') ? '~' : '`';
+        const closing = marker === '~' ? /^~+$/ : /^`+$/;
+        let length = Math.max(3, meta.fenceLength ?? 3);
         for (const line of text.split('\n')) {
             const trimmed = line.trim();
-            if (/^`+$/.test(trimmed))
-                longestInterior = Math.max(longestInterior, trimmed.length);
+            if (closing.test(trimmed))
+                length = Math.max(length, trimmed.length + 1);
         }
-
-        return Math.max(3, stored ?? 3, longestInterior + 1);
+        return marker.repeat(length);
     }
 
     private _serializeHtmlBlock(state: IHtmlBlockState, indent: string) {
@@ -422,20 +422,11 @@ export default class ExportMarkdown {
     }
 
     private _serializeDiagramBlock(state: IDiagramState, indent: string) {
-        const result = [];
-        const {
-            text,
-            meta: { type },
-        } = state;
-        const lines = text.split('\n');
-        result.push(`${indent}\`\`\`${type}\n`);
-
-        for (const line of lines)
-            result.push(`${indent}${line}\n`);
-
-        result.push(`${indent}\`\`\`\n`);
-
-        return result.join('');
+        const { text, meta } = state;
+        const info = meta.info ?? meta.type;
+        const fence = this._codeFence(text, info, meta);
+        const lines = text.split('\n').map(line => indent + line);
+        return [indent + fence + info, ...lines, indent + fence, ''].join('\n');
     }
 
     private _serializeBlockquote(state: IBlockQuoteState, indent: string) {

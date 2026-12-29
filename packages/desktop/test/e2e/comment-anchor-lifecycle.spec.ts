@@ -1,3 +1,5 @@
+import { DatabaseSync } from 'node:sqlite'
+import { join, basename } from 'node:path'
 import type { MuyaElement } from './editor-elements'
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
@@ -259,6 +261,33 @@ test('keeps partial edits, removes whole replacements, and permanently resolves 
       const document = await window.electron.ipcRenderer.invoke('annotamd::comments::load', pathname, content)
       return document.comments.length
     }, { pathname: filePath, content: 'WHOLE_REPLACEMENT' })).toBe(0)
+  } finally {
+    await app.close()
+  }
+})
+
+test('keeps the draft visible after SQLite rejects a write and retries without duplication', async() => {
+  const { app, page, filePath } = await launchWithMarkdown('comment retry')
+  try {
+    const profile = await app.evaluate(({ app }) => app.getPath('userData'))
+    expect(basename(profile)).toMatch(/^annotamd-e2etest-/)
+    await page.evaluate(path => window.electron.ipcRenderer.invoke('annotamd::comments::load', path, 'comment retry'), filePath)
+    const db = new DatabaseSync(join(profile, 'annotamd.sqlite'))
+    try {
+      db.exec(`CREATE TRIGGER reject_test_insert BEFORE INSERT ON comments
+        BEGIN SELECT RAISE(ABORT, 'test write failed'); END`)
+      await addComment(page, 0, 'unsaved draft', 1, 'comment retry')
+      const warning = page.locator('.annotamd-comment-pane .comment-save-warning')
+      await expect(warning).toBeVisible()
+      await expect(page.locator('.annotamd-comment-card')).toContainText('unsaved draft')
+      expect(db.prepare('SELECT count(*) AS n FROM comments').get()?.n).toBe(0)
+      db.exec('DROP TRIGGER reject_test_insert')
+      await warning.getByRole('button').click()
+      await expect(warning).toHaveCount(0)
+      expect(db.prepare('SELECT body FROM comments').all()).toEqual([{ body: 'unsaved draft' }])
+    } finally {
+      db.close()
+    }
   } finally {
     await app.close()
   }

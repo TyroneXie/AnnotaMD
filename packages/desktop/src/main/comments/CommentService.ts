@@ -141,24 +141,26 @@ export class CommentService {
   }
 
   getComments(commentIds: string[]): AnnotaMDCommentDetails {
+    this.refreshMissingDocuments()
+    const documents = this.db.prepare(`
+      SELECT DISTINCT d.id, d.path, d.revision
+      FROM comments c JOIN documents d ON c.document_id = d.id
+      WHERE c.id IN (SELECT value FROM json_each(?)) AND d.missing_since IS NULL
+    `).all(JSON.stringify(commentIds)) as unknown as DocumentRow[]
+    if (documents.length > 1) {
+      throw new Error('All requested comments must belong to the same Markdown file')
+    }
+    const row = documents[0]
+    const found = row ? this.toDocument(row, commentIds).comments : []
+    const byId = new Map(found.map(comment => [comment.id, comment]))
     const comments: AnnotaMDCommentRecord[] = []
     const missingCommentIds: string[] = []
-    let filePath: string | undefined
-    let revision: number | undefined
-    for (const commentId of commentIds) {
-      const thread = this.getComment(commentId)
-      if (!thread) {
-        missingCommentIds.push(commentId)
-        continue
-      }
-      if (filePath && thread.document.filePath !== filePath) {
-        throw new Error('All requested comments must belong to the same Markdown file')
-      }
-      filePath = thread.document.filePath
-      revision = thread.document.revision
-      comments.push(thread.comment)
+    for (const id of commentIds) {
+      const comment = byId.get(id)
+      if (comment) comments.push(comment)
+      else missingCommentIds.push(id)
     }
-    return { filePath, revision, comments, missingCommentIds }
+    return { filePath: row?.path, revision: row?.revision, comments, missingCommentIds }
   }
 
   reply(
@@ -167,35 +169,33 @@ export class CommentService {
     author: AnnotaMDCommentAuthor,
     expectedRevision: number
   ): AnnotaMDCommentReplyResult {
-    const thread = this.requireThread(commentId, expectedRevision)
-    const now = this.now()
-    const reply = { id: randomUUID(), body: body.trim(), author, createdAt: now }
-    this.transaction(() => {
+    return this.transaction(() => {
+      const thread = this.requireThread(commentId, expectedRevision)
+      const now = this.now()
+      const reply = { id: randomUUID(), body: body.trim(), author, createdAt: now }
       this.db.prepare(`
         INSERT INTO messages (id, comment_id, body, author, created_at)
         VALUES (?, ?, ?, ?, ?)
       `).run(reply.id, commentId, reply.body, reply.author, reply.createdAt)
       this.bumpDocumentRevision(thread.document.documentId, expectedRevision + 1, now)
       this.db.prepare('UPDATE comments SET updated_at = ? WHERE id = ?').run(now, commentId)
+      return {
+        filePath: thread.document.filePath,
+        revision: expectedRevision + 1,
+        commentId,
+        reply
+      }
     })
-    return {
-      filePath: thread.document.filePath,
-      revision: expectedRevision + 1,
-      commentId,
-      reply
-    }
   }
 
   replace(request: AnnotaMDCommentReplaceRequest): AnnotaMDCommentDocument {
-    const document = this.findOrCreateDocument(request.filePath, request.markdown)
-    if (document.revision !== request.expectedRevision) {
-      throw new StaleCommentDocumentError(document.revision)
-    }
-
-    const nextRevision = document.revision + 1
-    const now = this.now()
-    this.transaction(() => {
-      this.db.prepare('DELETE FROM documents WHERE path = ? AND id <> ?')
+    return this.transaction(() => {
+      const document = this.findOrCreateDocument(request.filePath, request.markdown)
+      if (document.revision !== request.expectedRevision) {
+        throw new StaleCommentDocumentError(document.revision)
+      }
+      const nextRevision = document.revision + 1
+      this.db.prepare('DELETE FROM documents WHERE path = ? AND id <> ? AND missing_since IS NULL')
         .run(request.filePath, document.id)
       this.db.prepare('DELETE FROM comments WHERE document_id = ?').run(document.id)
       for (const comment of request.comments) {
@@ -209,12 +209,11 @@ export class CommentService {
         nextRevision,
         this.compress(request.markdown),
         this.hash(request.markdown),
-        now,
+        this.now(),
         document.id
       )
+      return this.toDocument({ ...document, revision: nextRevision })
     })
-
-    return this.toDocument({ ...document, revision: nextRevision })
   }
 
   migrate(entries: AnnotaMDLegacyCommentMigration[]): AnnotaMDCommentMigrationResult {
@@ -249,11 +248,28 @@ export class CommentService {
   }
 
   cleanupMissing(): number {
-    const result = this.db.prepare(`
-      DELETE FROM documents
-      WHERE missing_since IS NOT NULL AND missing_since <= ?
-    `).run(this.now() - this.missingRetentionMs)
-    return Number((result as StatementResultingChanges).changes)
+    const missing = this.db.prepare(`
+      SELECT id, path, device, inode, missing_since FROM documents WHERE missing_since IS NOT NULL
+    `).all() as unknown as Array<DocumentRow & { missing_since: number }>
+    const cutoff = this.now() - this.missingRetentionMs
+    const restore = this.db.prepare('UPDATE documents SET missing_since = NULL WHERE id = ? AND missing_since = ?')
+    const purge = this.db.prepare('DELETE FROM documents WHERE id = ? AND missing_since = ?')
+    let deleted = 0
+    for (const row of missing) {
+      // A temporarily unmounted volume may be back. A replacement at the
+      // same path must neither inherit nor erase the previous file's threads.
+      try {
+        const stat = statSync(row.path, { bigint: true })
+        if (row.device === String(stat.dev) && row.inode === String(stat.ino)) {
+          restore.run(row.id, row.missing_since)
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT' && row.missing_since <= cutoff) {
+          deleted += Number(purge.run(row.id, row.missing_since).changes)
+        }
+      }
+    }
+    return deleted
   }
 
   private refreshMissingDocuments(): void {
@@ -541,20 +557,29 @@ export class CommentService {
     `).get(filePath) as DocumentRow | undefined) ?? null
   }
 
-  private toDocument(row: DocumentRow): AnnotaMDCommentDocument {
+  private toDocument(row: DocumentRow, ids?: string[]): AnnotaMDCommentDocument {
     const comments = this.db.prepare(`
-      SELECT * FROM comments WHERE document_id = ? ORDER BY created_at DESC
-    `).all(row.id) as unknown as CommentRow[]
-    const messageStatement = this.db.prepare(`
-      SELECT * FROM messages WHERE comment_id = ? ORDER BY created_at ASC, rowid ASC
-    `)
+      SELECT * FROM comments WHERE document_id = ?
+        AND (? IS NULL OR id IN (SELECT value FROM json_each(?)))
+      ORDER BY created_at DESC
+    `).all(row.id, ids ? 1 : null, JSON.stringify(ids ?? [])) as unknown as CommentRow[]
+    const messages = this.db.prepare(`
+      SELECT * FROM messages WHERE comment_id IN (SELECT value FROM json_each(?))
+      ORDER BY created_at ASC, rowid ASC
+    `).all(JSON.stringify(comments.map(comment => comment.id))) as unknown as MessageRow[]
+    const repliesByComment = new Map<string, MessageRow[]>()
+    for (const message of messages) {
+      const replies = repliesByComment.get(message.comment_id) ?? []
+      replies.push(message)
+      repliesByComment.set(message.comment_id, replies)
+    }
 
     return {
       documentId: row.id,
       filePath: row.path,
       revision: row.revision,
       comments: comments.map((comment) => {
-        const replies = messageStatement.all(comment.id) as unknown as MessageRow[]
+        const replies = repliesByComment.get(comment.id) ?? []
         return {
           id: comment.id,
           filePath: row.path,
@@ -651,11 +676,12 @@ export class CommentService {
     return normalized.length <= limit ? normalized : `${normalized.slice(0, limit - 1)}…`
   }
 
-  private transaction(work: () => void): void {
+  private transaction<T>(work: () => T): T {
     this.db.exec('BEGIN IMMEDIATE')
     try {
-      work()
+      const result = work()
       this.db.exec('COMMIT')
+      return result
     } catch (error) {
       this.db.exec('ROLLBACK')
       throw error

@@ -155,9 +155,9 @@ test('a single saved side-margin value controls the responsive document', async(
   } finally { await app.close() }
 })
 
-test('keeps the editor block menu off the sidebar toolbar at the minimum margin', async({}, testInfo) => {
+test('keeps the editor block menu off the sidebar toolbar at the minimum margin', async() => {
   const content = process.env.ANNOTAMD_QA_DOCUMENT ? readFileSync(process.env.ANNOTAMD_QA_DOCUMENT, 'utf8') : markdown
-  const userDataDir = testInfo.outputPath('legacy-profile')
+  const userDataDir = test.info().outputPath('legacy-profile')
   mkdirSync(userDataDir, { recursive: true })
   writeFileSync(join(userDataDir, 'preferences.json'), JSON.stringify({ editorSidePadding: 0, fontSize: 17 }))
   const { app, page } = await launchWithMarkdown(content, { userDataDir, suppressErrorDialog: true })

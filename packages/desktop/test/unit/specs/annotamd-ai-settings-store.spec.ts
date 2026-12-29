@@ -362,8 +362,12 @@ describe('AnnotaMD AI renderer settings', () => {
   it('ignores a previous document snapshot that returns after switching tabs', async() => {
     let finishFirst!: (value: unknown) => void
     const snapshot = {
-      readiness: { status: 'missing' }, configs: [], conversations: [],
-      messages: [], changeSets: [], running: false
+      readiness: { status: 'missing' },
+      configs: [],
+      conversations: [],
+      messages: [],
+      changeSets: [],
+      running: false
     }
     const invoke = vi.fn()
       .mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve }))
@@ -377,8 +381,11 @@ describe('AnnotaMD AI renderer settings', () => {
     finishFirst({ ...snapshot, activeConversationId: 'first-conversation' })
     await loadingFirst
     store.applyEvent({
-      type: 'conversation-selected', conversationId: 'first-conversation',
-      documentUri: first, messages: [], changeSets: []
+      type: 'conversation-selected',
+      conversationId: 'first-conversation',
+      documentUri: first,
+      messages: [],
+      changeSets: []
     })
 
     expect(store.documentUri).toBe(second)

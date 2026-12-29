@@ -147,6 +147,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Check required installers and update files
+        run: node scripts/verifyReleaseAssets.mjs dist "${{ matrix.platform }}" "${{ matrix.arch }}"
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4.6.2
         with:
@@ -205,6 +208,8 @@ jobs:
             | xargs -I{} sha256sum "{}" > SHA256SUMS.txt
           echo "---"
           cat SHA256SUMS.txt
+          sha256sum --check --strict SHA256SUMS.txt
+          node ../scripts/verifyReleaseAssets.mjs . release "${RELEASE_TAG}"
 
       - name: Compose release notes body
         env:

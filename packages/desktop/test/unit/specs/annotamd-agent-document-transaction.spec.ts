@@ -289,6 +289,8 @@ describe('Agent document turn transaction', () => {
     })
     expect(harness.replaceContent).toHaveBeenCalledTimes(writesBeforeRollback)
     expect(harness.getMarkdown()).toBe(current)
+    expect(controller.handle({ action: 'keep', ...route }, harness.context).status).toBe('kept')
+    expect(controller.handle({ ...beginRequest(current), turnId: 'next' }, harness.context).status).toBe('started')
   })
 
   it('preflights every inverse edit so one overlap prevents all partial rollback writes', () => {

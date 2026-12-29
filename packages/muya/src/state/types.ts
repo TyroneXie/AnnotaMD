@@ -34,6 +34,7 @@ export interface ICodeBlockState {
         // first word — derive via `firstWordOfInfo()`, never assume a single word.
         lang: string;
         fenceLength?: number;
+        tildeFence?: boolean;
     };
     text: string;
 }
@@ -156,6 +157,9 @@ export interface IFrontmatterState {
 }
 
 export interface IDiagramMeta {
+    info?: string;
+    fenceLength?: number;
+    tildeFence?: boolean;
     lang: string; // 'yaml' | 'json';
     type: 'mermaid' | 'plantuml' | 'vega-lite' | 'flowchart' | 'sequence';
 }

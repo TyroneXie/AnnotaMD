@@ -6,6 +6,7 @@
     @click.stop
     @mousedown.stop
   >
+    <CommentSaveWarning :file-path="filePath" />
     <article
       v-for="comment in documentComments"
       :key="comment.id"
@@ -262,6 +263,7 @@
 </template>
 
 <script setup lang="ts">
+import CommentSaveWarning from './CommentSaveWarning.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useEditorStore } from '@/store/editor'

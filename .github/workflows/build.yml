@@ -103,6 +103,12 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           npm_config_user_agent: 'pnpm'
 
+      - name: Check desktop and Muya lint before release
+        if: matrix.platform == 'linux' && github.event_name == 'workflow_dispatch'
+        run: |
+          npm run lint
+          npm --prefix packages/muya run lint
+
       - name: build-linux
         if: matrix.platform == 'linux'
         run: pnpm run build:linux
@@ -125,6 +131,9 @@ jobs:
         run: pnpm run build:win:${{ matrix.arch }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check required installers and update files
+        run: node scripts/verifyReleaseAssets.mjs dist "${{ matrix.platform }}" "${{ matrix.arch }}"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4.6.2

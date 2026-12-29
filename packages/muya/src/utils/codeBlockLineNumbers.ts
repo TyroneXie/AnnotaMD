@@ -125,135 +125,135 @@ export function measureLineNumberSpans(
     };
 }
 
-interface CodeGutter {
+interface ICodeGutter {
     code: HTMLElement;
     wrapper: HTMLElement;
     dirty: boolean;
 }
 
 export class CodeBlockLineNumberLayout {
-    private readonly gutters = new Map<Element, CodeGutter>();
-    private readonly nearby = new Set<CodeGutter>();
-    private readonly pending = new Set<CodeGutter>();
-    private frame: number | null = null;
+    private readonly _gutters = new Map<Element, ICodeGutter>();
+    private readonly _nearby = new Set<ICodeGutter>();
+    private readonly _pending = new Set<ICodeGutter>();
+    private _frame: number | null = null;
 
-    private readonly resize = typeof ResizeObserver === 'undefined'
+    private readonly _resize = typeof ResizeObserver === 'undefined'
         ? null
-        : new ResizeObserver(entries => {
-            for (const { target } of entries) {
-                const gutter = this.gutters.get(target);
-                if (gutter)
-                    this.invalidate(gutter);
-            }
-        });
+        : new ResizeObserver((entries) => {
+                for (const { target } of entries) {
+                    const gutter = this._gutters.get(target);
+                    if (gutter)
+                        this._invalidate(gutter);
+                }
+            });
 
-    private readonly intersection = typeof IntersectionObserver === 'undefined'
+    private readonly _intersection = typeof IntersectionObserver === 'undefined'
         ? null
-        : new IntersectionObserver(entries => {
-            for (const { target, isIntersecting } of entries) {
-                const gutter = this.gutters.get(target);
-                if (!gutter)
-                    continue;
-                if (isIntersecting) {
-                    this.nearby.add(gutter);
-                    this.schedule(gutter);
+        : new IntersectionObserver((entries) => {
+                for (const { target, isIntersecting } of entries) {
+                    const gutter = this._gutters.get(target);
+                    if (!gutter)
+                        continue;
+                    if (isIntersecting) {
+                        this._nearby.add(gutter);
+                        this._schedule(gutter);
+                    }
+                    else {
+                        this._nearby.delete(gutter);
+                        this._pending.delete(gutter);
+                    }
                 }
-                else {
-                    this.nearby.delete(gutter);
-                    this.pending.delete(gutter);
-                }
-            }
-        }, { rootMargin: '240px 0px', scrollMargin: '240px 0px' });
+            }, { rootMargin: '240px 0px', scrollMargin: '240px 0px' });
 
-    private readonly removals = new MutationObserver(records => {
+    private readonly _removals = new MutationObserver((records) => {
         for (const { removedNodes } of records) {
             for (const node of removedNodes) {
                 if (!(node instanceof Element))
                     continue;
-                this.removeDetached(node);
-                node.querySelectorAll('.mu-codeblock-content').forEach(code => this.removeDetached(code));
+                this._removeDetached(node);
+                node.querySelectorAll('.mu-codeblock-content').forEach(code => this._removeDetached(code));
             }
         }
     });
 
-    constructor(private readonly root: HTMLElement) {}
+    constructor(private readonly _root: HTMLElement) {}
 
     update(code: HTMLElement, wrapper: HTMLElement): void {
-        let gutter = this.gutters.get(code);
+        let gutter = this._gutters.get(code);
         if (!gutter) {
-            if (this.gutters.size === 0)
-                this.removals.observe(this.root, { childList: true, subtree: true });
+            if (this._gutters.size === 0)
+                this._removals.observe(this._root, { childList: true, subtree: true });
             gutter = { code, wrapper, dirty: true };
-            this.gutters.set(code, gutter);
-            this.resize?.observe(code);
-            if (this.intersection)
-                this.intersection.observe(code);
+            this._gutters.set(code, gutter);
+            this._resize?.observe(code);
+            if (this._intersection)
+                this._intersection.observe(code);
             else
-                this.nearby.add(gutter);
+                this._nearby.add(gutter);
         }
-        this.invalidate(gutter);
+        this._invalidate(gutter);
     }
 
     // The tab switch restores scroll before showing the editor. Position the
     // first viewport now, since IntersectionObserver reports it after layout.
     flushViewport(): void {
-        if (this.gutters.size === 0)
+        if (this._gutters.size === 0)
             return;
-        const viewport = this.root.getBoundingClientRect();
+        const viewport = this._root.getBoundingClientRect();
         const visible = [];
-        for (const gutter of this.gutters.values()) {
+        for (const gutter of this._gutters.values()) {
             if (!gutter.dirty || !gutter.code.isConnected)
                 continue;
             const rect = gutter.code.getBoundingClientRect();
             if (rect.height > 0 && rect.bottom > viewport.top && rect.top < viewport.bottom)
                 visible.push(gutter);
         }
-        this.flush(visible);
+        this._flush(visible);
     }
 
     reset(): void {
-        this.resize?.disconnect();
-        this.intersection?.disconnect();
-        this.removals.disconnect();
-        this.gutters.clear();
-        this.nearby.clear();
-        this.pending.clear();
-        if (this.frame !== null)
-            cancelAnimationFrame(this.frame);
-        this.frame = null;
+        this._resize?.disconnect();
+        this._intersection?.disconnect();
+        this._removals.disconnect();
+        this._gutters.clear();
+        this._nearby.clear();
+        this._pending.clear();
+        if (this._frame !== null)
+            cancelAnimationFrame(this._frame);
+        this._frame = null;
     }
 
-    private removeDetached(code: Element): void {
-        const gutter = this.gutters.get(code);
-        if (!gutter || this.root.contains(code))
+    private _removeDetached(code: Element): void {
+        const gutter = this._gutters.get(code);
+        if (!gutter || this._root.contains(code))
             return;
-        this.resize?.unobserve(code);
-        this.intersection?.unobserve(code);
-        this.gutters.delete(code);
-        this.nearby.delete(gutter);
-        this.pending.delete(gutter);
-        if (this.gutters.size === 0)
-            this.removals.disconnect();
+        this._resize?.unobserve(code);
+        this._intersection?.unobserve(code);
+        this._gutters.delete(code);
+        this._nearby.delete(gutter);
+        this._pending.delete(gutter);
+        if (this._gutters.size === 0)
+            this._removals.disconnect();
     }
 
-    private invalidate(gutter: CodeGutter): void {
+    private _invalidate(gutter: ICodeGutter): void {
         gutter.dirty = true;
-        if (this.nearby.has(gutter))
-            this.schedule(gutter);
+        if (this._nearby.has(gutter))
+            this._schedule(gutter);
     }
 
-    private schedule(gutter: CodeGutter): void {
+    private _schedule(gutter: ICodeGutter): void {
         if (!gutter.dirty)
             return;
-        this.pending.add(gutter);
-        this.frame ??= requestAnimationFrame(() => {
-            this.frame = null;
-            this.flush(this.pending);
-            this.pending.clear();
+        this._pending.add(gutter);
+        this._frame ??= requestAnimationFrame(() => {
+            this._frame = null;
+            this._flush(this._pending);
+            this._pending.clear();
         });
     }
 
-    private flush(gutters: Iterable<CodeGutter>): void {
+    private _flush(gutters: Iterable<ICodeGutter>): void {
         const writes: (() => void)[] = [];
         for (const gutter of gutters) {
             if (!gutter.dirty || !gutter.code.isConnected || !gutter.wrapper.isConnected)

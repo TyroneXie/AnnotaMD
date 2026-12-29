@@ -1,4 +1,5 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
@@ -10,26 +11,50 @@ import {
 
 test('starts an Agent turn from the live Muya checkpoint when the sidebar snapshot is stale', async() => {
   const runtimeDirectory = mkdtempSync(join(tmpdir(), 'annotamd-agent-checkpoint-'))
-  const executablePath = join(runtimeDirectory, 'mock-codex')
-  writeFileSync(executablePath, [
-    '#!/bin/sh',
-    'printf \'%s\\n\' \'{"type":"item.completed","item":{"type":"agent_message","text":"Live checkpoint accepted."}}\'',
-    'printf \'%s\\n\' \'{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}\''
-  ].join('\n'), 'utf8')
-  chmodSync(executablePath, 0o755)
+  const server = createServer(async(request, response) => {
+    for await (const _chunk of request) { /* drain the Pi request */ }
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    const chunk = (content: string, done: boolean) => JSON.stringify({
+      id: 'chatcmpl-checkpoint',
+      object: 'chat.completion.chunk',
+      created: 1,
+      model: 'checkpoint',
+      choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: done ? 'stop' : null }]
+    })
+    response.write('data: ' + chunk('Live checkpoint accepted.', false) + '\n\n')
+    response.end('data: ' + chunk('', true) + '\n\ndata: [DONE]\n\n')
+  })
+  await new Promise<void>(resolve => { server.listen(0, '127.0.0.1', resolve) })
+  const address = server.address()
+  if (!address || typeof address === 'string') throw Error('No test server port')
+  writeFileSync(join(runtimeDirectory, 'pi-provider.json'), JSON.stringify({
+    providers: [{
+      id: 'checkpoint',
+      name: 'Local checkpoint test',
+      kind: 'openai',
+      enabled: true,
+      baseUrl: 'http://127.0.0.1:' + address.port + '/v1',
+      models: [{ id: 'checkpoint', enabled: true }]
+    }],
+    defaultProviderId: 'checkpoint'
+  }))
   const diskMarkdown = '# Live checkpoint\n\n| A | B |\n| --- | --- |\n| x | a much longer value |\n'
   const { app, page, filePath } = await launchWithMarkdown(
     diskMarkdown,
-    { suppressErrorDialog: true }
+    { userDataDir: runtimeDirectory, suppressErrorDialog: true }
   )
 
   try {
+    await app.evaluate(({ app }) => {
+      const require = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json')
+      require('keytar').getPassword = async() => 'local-model-test-key'
+    })
     await clearRendererErrors(app)
     await page.locator('.sidebar-agent-toggle').click()
     const pane = page.locator('.annotamd-agent-workspace')
     await expect(pane).toBeVisible()
 
-    const result = await pane.evaluate(async(_element, mockExecutable) => {
+    const result = await pane.evaluate(async() => {
       type EditorStore = {
         currentFile?: {
           id?: string
@@ -52,16 +77,6 @@ test('starts an Agent turn from the live Muya checkpoint when the sidebar snapsh
         EditorStore | undefined
       const file = editor?.currentFile
       if (!file?.id || !file.pathname) throw new Error('Agent document context is unavailable.')
-      const config = await window.electron.ipcRenderer.invoke('annotamd::ai::configs:save', {
-        input: {
-          name: 'Checkpoint test CLI',
-          kind: 'cli',
-          provider: 'codex',
-          executablePath: mockExecutable
-        },
-        isDefault: true,
-        enabled: true
-      })
       const normalizedPath = file.pathname.replace(/\\/g, '/')
       const encodedPath = encodeURI(normalizedPath).replace(/#/g, '%23').replace(/\?/g, '%3F')
       const documentUri = normalizedPath.startsWith('/')
@@ -71,7 +86,6 @@ test('starts an Agent turn from the live Muya checkpoint when the sidebar snapsh
         text: 'Read the current document.',
         selection: {
           mode: 'agent',
-          configId: config.id,
           permissionMode: 'full-access',
           templateIds: []
         },
@@ -84,7 +98,7 @@ test('starts an Agent turn from the live Muya checkpoint when the sidebar snapsh
         documentDirty: !file.isSaved,
         markdown: '# Stale sidebar snapshot\n'
       })
-    }, executablePath)
+    })
 
     expect(result.turnId).toBeTruthy()
     await expect(pane).toContainText('Live checkpoint accepted.')
@@ -93,6 +107,8 @@ test('starts an Agent turn from the live Muya checkpoint when the sidebar snapsh
     expect(readFileSync(filePath, 'utf8')).toBe(diskMarkdown)
     await expectNoRendererErrors(app)
   } finally {
+    server.closeAllConnections()
+    server.close()
     await app.close()
     rmSync(runtimeDirectory, { recursive: true, force: true })
   }

@@ -33,8 +33,8 @@
           ? t(`annotamd.agentWorkspace.contextIssue.${conversations.contextIssue}`)
           : conversations.error }}</span>
         <button
-          type="button"
           v-if="!conversations.contextIssue"
+          type="button"
           data-testid="ai-retry-snapshot"
           @click="refresh"
         >
@@ -335,7 +335,7 @@ const refresh = async (): Promise<void> => {
   ])
 }
 
-watch([documentUri, () => props.documentContext?.documentId], async([uri, id], [previousUri, previousId]) => {
+watch([documentUri, () => props.documentContext?.documentId], async ([uri, id], [previousUri, previousId]) => {
   const firstSave = id === previousId && previousUri?.startsWith('annotamd://document/') && uri?.startsWith('file://')
   if (!firstSave) {
     if (previousUri !== undefined) {

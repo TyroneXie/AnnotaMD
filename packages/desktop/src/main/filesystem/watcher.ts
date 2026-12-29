@@ -30,13 +30,6 @@ interface TreeUpdate {
 
 type TreeUpdateEmitter = (update: TreeUpdate) => void
 
-interface IgnoreEntry {
-  windowId: number
-  pathname: string
-  duration: number
-  start: Date
-}
-
 interface WatcherEntry {
   win: BrowserWindow
   watcher: FSWatcher
@@ -206,12 +199,10 @@ const unlinkDir = (
 
 class Watcher {
   private _preferences: Preference
-  private _ignoreChangeEvents: IgnoreEntry[]
   watchers: Record<string, WatcherEntry>
 
   constructor(preferences: Preference) {
     this._preferences = preferences
-    this._ignoreChangeEvents = []
     this.watchers = {}
   }
 
@@ -290,49 +281,22 @@ class Watcher {
       if (!treeUpdateTimer) treeUpdateTimer = setTimeout(flushTreeUpdates, 16)
     }
 
+    // The settled event may include both our own save and a later external
+    // write. Compare content in the renderer instead of discarding by time.
+    const publish = (operation: typeof add | typeof change, pathname: string): void => {
+      const {
+        autoGuessEncoding = true,
+        trimTrailingNewline = 2,
+        autoNormalizeLineEndings = false
+      } = this._preferences.getAll()
+      void operation(
+        win, pathname, type, this._preferences.getPreferredEol() as LineEnding,
+        autoGuessEncoding, trimTrailingNewline, autoNormalizeLineEndings, emitTreeUpdate
+      )
+    }
     watcher
-      .on('add', async(pathname: string) => {
-        if (!(await this._shouldIgnoreEvent(win.id, pathname, type, usePolling))) {
-          const { _preferences } = this
-          const eol = _preferences.getPreferredEol() as LineEnding
-          const {
-            autoGuessEncoding = true,
-            trimTrailingNewline = 2,
-            autoNormalizeLineEndings = false
-          } = _preferences.getAll()
-          add(
-            win,
-            pathname,
-            type,
-            eol,
-            autoGuessEncoding,
-            trimTrailingNewline,
-            autoNormalizeLineEndings,
-            emitTreeUpdate
-          )
-        }
-      })
-      .on('change', async(pathname: string) => {
-        if (!(await this._shouldIgnoreEvent(win.id, pathname, type, usePolling))) {
-          const { _preferences } = this
-          const eol = _preferences.getPreferredEol() as LineEnding
-          const {
-            autoGuessEncoding = true,
-            trimTrailingNewline = 2,
-            autoNormalizeLineEndings = false
-          } = _preferences.getAll()
-          change(
-            win,
-            pathname,
-            type,
-            eol,
-            autoGuessEncoding,
-            trimTrailingNewline,
-            autoNormalizeLineEndings,
-            emitTreeUpdate
-          )
-        }
-      })
+      .on('add', pathname => publish(add, pathname))
+      .on('change', pathname => publish(change, pathname))
       .on('unlink', (pathname: string) => unlink(win, pathname, type, emitTreeUpdate))
       .on('addDir', (pathname: string) => addDir(pathname, type, emitTreeUpdate))
       .on('unlinkDir', (pathname: string) => unlinkDir(pathname, type, emitTreeUpdate))
@@ -437,68 +401,6 @@ class Watcher {
   close(): void {
     Object.keys(this.watchers).forEach((id) => this.watchers[id].close())
     this.watchers = {}
-    this._ignoreChangeEvents = []
-  }
-
-  /**
-   * Ignore the next changed event within a certain time for the current file
-   * and window. Only valid for files and "add"/"change" events.
-   */
-  ignoreChangedEvent(
-    windowId: number,
-    pathname: string,
-    duration: number = WATCHER_STABILITY_THRESHOLD + WATCHER_STABILITY_POLL_INTERVAL * 2
-  ): void {
-    this._ignoreChangeEvents.push({ windowId, pathname, duration, start: new Date() })
-  }
-
-  /**
-   * Check whether we should ignore the current event because the file may be
-   * changed from AnnotaMD itself.
-   */
-  async _shouldIgnoreEvent(
-    winId: number,
-    pathname: string,
-    type: WatchType,
-    usePolling: boolean
-  ): Promise<boolean> {
-    if (type === 'file') {
-      const { _ignoreChangeEvents } = this
-      const currentTime = new Date()
-      for (let i = 0; i < _ignoreChangeEvents.length; ++i) {
-        const { windowId, pathname: pathToIgnore, start, duration } = _ignoreChangeEvents[i]
-        if (windowId === winId && pathToIgnore === pathname) {
-          _ignoreChangeEvents.splice(i, 1)
-          --i
-
-          // Modification origin is the editor and we should ignore the event.
-          if (currentTime.getTime() - start.getTime() < duration) {
-            return true
-          }
-
-          // Try to catch cloud drives that emit the change event not
-          // immediately or re-sync the change (GH#3044).
-          if (!usePolling) {
-            try {
-              const fileInfo = await fsPromises.stat(pathname)
-              if (fileInfo.mtime.getTime() - start.getTime() < duration) {
-                if (
-                  globalThis.ANNOTAMD_DEBUG_VERBOSE >= 3
-                ) {
-                  log.debug(
-                    `Ignoring file event after "stat": current="${currentTime.toISOString()}", start="${start.toISOString()}", file="${fileInfo.mtime.toISOString()}".`
-                  )
-                }
-                return true
-              }
-            } catch (error) {
-              console.error('Failed to "stat" file to determine modification time:', error)
-            }
-          }
-        }
-      }
-    }
-    return false
   }
 }
 

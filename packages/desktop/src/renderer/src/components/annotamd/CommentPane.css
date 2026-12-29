@@ -170,7 +170,8 @@
   position: absolute;
   z-index: 3;
   right: 18px;
-  bottom: 14px;
+  /* The pane already contributes a 1px border to the outer inset. */
+  bottom: 13px;
   display: grid;
   place-items: center;
   width: 32px;

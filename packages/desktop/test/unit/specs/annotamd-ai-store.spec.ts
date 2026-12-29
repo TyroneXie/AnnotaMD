@@ -25,6 +25,18 @@ afterEach(() => {
 })
 
 describe('AnnotaMD AI SQLite store', () => {
+  it('keeps the project root only when the first save stays inside it', () => {
+    const store = new AiStore({ databasePath: temporaryDatabase(), secrets: new MemorySecrets() })
+    const root = join(tmpdir(), 'project')
+    for (const target of [join(root, 'notes'), root + '-other']) {
+      const documentUri = 'untitled://draft'
+      const chat = store.createConversation({ title: 'Draft', mode: 'agent', workspacePath: root, documentUri })
+      store.linkSavedDocument(documentUri, 'file://saved', target)
+      expect(store.getConversation(chat.id)?.workspacePath).toBe(target === root + '-other' ? target : root)
+    }
+    store.close()
+  })
+
   it('keeps API keys outside SQLite and never returns them in summaries', async() => {
     const databasePath = temporaryDatabase()
     const secrets = new MemorySecrets()
@@ -142,9 +154,17 @@ describe('AnnotaMD AI SQLite store', () => {
       ['a', verified.id, first], ['b', mixed.id, first], ['c', mixed.id, second]
     ] as const) {
       store.saveChangeSet({
-        id, conversationId, documentUri, turnId: id, documentId: id,
-        originalContent: 'old', appliedContent: 'new', status: 'kept',
-        additions: 1, deletions: 1, createdAt: 1
+        id,
+        conversationId,
+        documentUri,
+        turnId: id,
+        documentId: id,
+        originalContent: 'old',
+        appliedContent: 'new',
+        status: 'kept',
+        additions: 1,
+        deletions: 1,
+        createdAt: 1
       })
     }
     store.close()

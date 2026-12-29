@@ -1168,6 +1168,10 @@ describe('AnnotaMD AI workspace service', () => {
     })
     const [changeSet] = service.listChangeSets(owner, result.conversationId)
     if (!changeSet?.transaction) throw new Error('Expected persisted transaction')
+    transactions.request.mockResolvedValueOnce({ status: 'conflicted', reason: 'agent-user-edits-overlap' })
+    const conflict = await service.resolveChangeSet(owner, { changeSetId: changeSet.id, action: 'rollback' }, 19)
+    expect(conflict.changeSet.status).toBe('applied-unreviewed')
+    expect(conflict.changeSet.message).toBeTruthy()
     transactions.request.mockResolvedValue({
       status: 'kept',
       transaction: { ...changeSet.transaction, status: 'kept' },

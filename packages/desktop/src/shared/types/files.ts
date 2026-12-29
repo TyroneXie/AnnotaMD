@@ -98,6 +98,7 @@ export interface IFileState {
  * `pushTabNotification` action; consumed by `notifications.vue`.
  */
 export interface FileNotification {
+  diskMarkdown?: string
   msg: string
   showConfirm: boolean
   style: string
@@ -124,7 +125,16 @@ export interface TabOptions {
   [key: string]: unknown
 }
 
+export interface SaveReceipt {
+  pathname: string
+  markdown: string
+  options: SaveOptions
+}
+
 export interface SaveOptions {
+  expectedDiskMarkdown?: string
+  requestId?: string
+  historyId?: number
   // Encoding is the `FileEncoding` object at runtime (`{ encoding, isBom }`).
   // String form is accepted for legacy callers that haven't been updated.
   encoding?: FileEncoding | string

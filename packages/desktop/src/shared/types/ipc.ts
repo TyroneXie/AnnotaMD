@@ -34,6 +34,7 @@ import type {
   PageOptions,
   ExportType,
   SaveOptions,
+  SaveReceipt,
   SerializedStat,
   LineEnding,
   FileChangeDetail,
@@ -276,7 +277,7 @@ export interface IpcSendChannels {
   'annotamd::ask-for-user-preference': []
   'annotamd::clipboard::write-text': [text: string]
   'annotamd::clipboard::write-image': [source: string]
-  'annotamd::close-window': []
+  'annotamd::close-window': [cancelled?: boolean]
   'annotamd::close-window-confirm': [unsavedFiles: UnsavedFile[]]
   'annotamd::cmd-close-window': []
   'annotamd::cmd-import-file': []
@@ -362,7 +363,6 @@ export interface IpcSendChannels {
   'window-add-file-path': [windowId: number, filePath: string]
   'window-change-file-path': [windowId: number, oldPath: string, newPath: string]
   'window-close-by-id': [windowId: number]
-  'window-file-saved': [windowId: number, tabId: string]
   'window-reload-by-id': [windowId: number]
   'window-toggle-always-on-top': [windowId: number]
 }
@@ -391,7 +391,7 @@ export interface IpcMainEventChannels {
   'language-changed': [language: string]
   'annotamd::update:state': [state: AppUpdateState]
   'annotamd::about-dialog': []
-  'annotamd::ask-for-close': []
+  'annotamd::ask-for-close': [afterSave?: boolean]
   'annotamd::bootstrap-editor': [config: BootstrapEditorConfig]
   'annotamd::cm-copy-as-html': []
   'annotamd::cm-copy-as-rich': []
@@ -409,7 +409,7 @@ export interface IpcMainEventChannels {
   'annotamd::execute-command-by-id': [commandId: string]
   'annotamd::export-success': [payload: { type: string; filePath: string }]
   'annotamd::file-saved': [tabId: string]
-  'annotamd::force-close-tabs-by-id': [tabIds: string[]]
+  'annotamd::force-close-tabs-by-id': [tabIds: string[], savedOnly?: boolean]
   'annotamd::invalidate-image-cache': []
   'annotamd::keybindings-response': [bindings: unknown]
   'annotamd::load-state': [state: BufferedStateType]
@@ -432,7 +432,7 @@ export interface IpcMainEventChannels {
   'annotamd::rg::progress': [payload: unknown]
   'annotamd::screenshot-captured': [filePath: string]
   'annotamd::set-line-ending': [lineEnding: LineEnding]
-  'annotamd::set-pathname': [payload: { id: string; pathname: string; filename: string }]
+  'annotamd::set-pathname': [payload: { id: string; pathname: string; filename: string; receipt?: SaveReceipt }]
   'annotamd::set-view-layout': [layout: unknown]
   'annotamd::show-command-palette': []
   'annotamd::show-export-dialog': [type: ExportType]
@@ -441,8 +441,8 @@ export interface IpcMainEventChannels {
   'annotamd::spelling-show-switch-language': []
   'annotamd::switch-tab-by-file_path': [filePath: string, navigation?: LinkNavigation]
   'annotamd::switch-tab-by-index': [index: number]
-  'annotamd::tab-save-failure': [tabId: string, message: string]
-  'annotamd::tab-saved': [tabId: string]
+  'annotamd::tab-save-failure': [tabId: string, message: string, requestId?: string]
+  'annotamd::tab-saved': [tabId: string, receipt?: SaveReceipt]
   'annotamd::tabs-cycle-left': []
   'annotamd::tabs-cycle-right': []
   'annotamd::toggle-view-layout-entry': [entry: string]

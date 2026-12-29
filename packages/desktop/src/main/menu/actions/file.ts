@@ -22,7 +22,7 @@ import { COMMANDS } from '../../commands'
 import type { CommandManager } from '../../commands'
 import { EXTENSION_HASN, PANDOC_EXTENSIONS } from '../../config'
 import { normalizeAndResolvePath, writeFile } from '../../filesystem'
-import { writeMarkdownFile } from '../../filesystem/markdown'
+import { loadMarkdownFile, writeMarkdownFile } from '../../filesystem/markdown'
 import { getPath, getRecommendTitleFromMarkdownString } from '../../utils'
 import pandoc from '../../utils/pandoc'
 import { t } from '../../i18n'
@@ -167,69 +167,67 @@ const handleResponseForSave = async(
   pathname: string | undefined,
   markdown: string,
   options: UnsavedFile['options'],
-  defaultPath?: string
-): Promise<string | void> => {
+  defaultPath?: string,
+  saveAs = false
+): Promise<string | undefined> => {
   const win = BrowserWindow.fromWebContents(e.sender)
-  if (!win) {
-    return Promise.resolve()
-  }
-  let recommendFilename = getRecommendTitleFromMarkdownString(markdown)
-  if (!recommendFilename) {
-    recommendFilename = filename || 'Untitled'
-  }
+  if (!win) return
 
-  // If the file doesn't exist on disk add it to the recently used documents later
-  // and execute file from filesystem watcher for a short time. The file may exists
-  // on disk nevertheless but is already tracked by AnnotaMD.
-  const alreadyExistOnDisk = !!pathname
-
-  let filePath = pathname ? assertFileAccess(e.sender, pathname, true) : pathname
-
-  if (!filePath) {
-    const { filePath: dialogPath, canceled } = await dialog.showSaveDialog(win, {
-      defaultPath: path.join(defaultPath || getPath('documents'), `${recommendFilename}.md`)
-    })
-
-    if (dialogPath && !canceled) {
-      filePath = dialogPath
+  try {
+    let filePath = pathname
+    if (saveAs || !filePath) {
+      const title = getRecommendTitleFromMarkdownString(markdown) || filename || 'Untitled'
+      const result = await dialog.showSaveDialog(win, {
+        defaultPath: pathname || path.join(defaultPath || getPath('documents'), title + '.md')
+      })
+      if (result.canceled || !result.filePath) return
+      filePath = result.filePath
       grantFileAccess(e.sender, path.dirname(filePath))
+    } else {
+      filePath = assertFileAccess(e.sender, filePath, true)
     }
-  }
-
-  // Save dialog canceled by user - no error.
-  if (!filePath) {
-    return Promise.resolve()
-  }
-
-  filePath = path.resolve(filePath)
-  const extension = path.extname(filePath) || '.md'
-  filePath = !filePath.endsWith(extension) ? (filePath += extension) : filePath
-  // The original JS passed `win` here; writeMarkdownFile only takes 3 args
-  // (the 4th was silently ignored). Drop it explicitly under strict mode.
-  // The IPC `SaveOptions` has every field optional, but writeMarkdownFile
-  // requires the strict `MarkdownDocumentOptions` shape — the renderer always
-  // populates every field for the unsaved-file dialog payload, so the cast
-  // is safe at this seam.
-  return writeMarkdownFile(filePath, markdown, options as Parameters<typeof writeMarkdownFile>[2])
-    .then(() => {
-      if (!alreadyExistOnDisk) {
+    filePath = path.resolve(filePath)
+    if (!path.extname(filePath)) filePath += '.md'
+    // Chokidar's stability wait can outlast the autosave timer. Do not
+    // overwrite an external edit just because its event is still pending.
+    const { expectedDiskMarkdown, ...written } = options
+    if (expectedDiskMarkdown !== undefined && pathname && !saveAs) {
+      const disk = await loadMarkdownFile(filePath, options.lineEnding === 'crlf' ? 'crlf' : 'lf')
+      if (disk.markdown !== expectedDiskMarkdown && disk.markdown !== markdown) {
+        win.webContents.send('annotamd::update-file', {
+          type: 'change',
+          change: { pathname, data: disk }
+        })
+        return
+      }
+    }
+    await writeMarkdownFile(filePath, markdown, written as Parameters<typeof writeMarkdownFile>[2])
+    const receipt = { pathname: pathname ?? '', markdown, options: written }
+    // assertFileAccess resolves aliases (e.g. /var to /private/var). A
+    // regular save must not switch document identity or its Agent session.
+    if (!pathname || (saveAs && filePath !== pathname)) {
+      if (pathname) {
+        ipcMain.emit('window-change-file-path', win.id, filePath, pathname)
+      } else {
         linkSavedAgentDocument(id, filePath)
         ipcMain.emit('window-add-file-path', win.id, filePath)
         ipcMain.emit('menu-add-recently-used', filePath)
-
-        const newFilename = path.basename(filePath!)
-        win.webContents.send('annotamd::set-pathname', { id, pathname: filePath, filename: newFilename })
-      } else {
-        ipcMain.emit('window-file-saved', win.id, filePath)
-        win.webContents.send('annotamd::tab-saved', id)
       }
-      return id
-    })
-    .catch((err: unknown) => {
-      log.error('Error while saving:', err)
-      const msg = err instanceof Error ? err.message : String(err)
-      win.webContents.send('annotamd::tab-save-failure', id, msg)
-    })
+      win.webContents.send('annotamd::set-pathname', {
+        id,
+        pathname: filePath,
+        filename: path.basename(filePath),
+        receipt
+      })
+    } else {
+      win.webContents.send('annotamd::tab-saved', id, receipt)
+    }
+    return id
+  } catch (err) {
+    log.error('Error while saving:', err)
+    const msg = err instanceof Error ? err.message : String(err)
+    win.webContents.send('annotamd::tab-save-failure', id, msg, options.requestId)
+  }
 }
 
 const showUnsavedFilesMessage = async(
@@ -290,181 +288,46 @@ const removePrintServiceFromWindow = (win: BrowserWindow): void => {
 
 // --- events -----------------------------------
 
-ipcMain.on('annotamd::save-tabs', (e, unsavedFiles: UnsavedFile[]) => {
-  Promise.all(
-    unsavedFiles.map((file) =>
-      handleResponseForSave(
-        e,
-        file.id,
-        file.filename,
-        file.pathname,
-        file.markdown,
-        file.options,
-        file.defaultPath
-      )
+const saveTabs = async(e: IpcMainEvent, files: UnsavedFile[]): Promise<string[]> => {
+  const saved: string[] = []
+  // Do not open multiple native save dialogs at once.
+  for (const file of files) {
+    const id = await handleResponseForSave(
+      e, file.id, file.filename, file.pathname, file.markdown, file.options, file.defaultPath
     )
-  ).catch(log.error)
-})
+    if (id) saved.push(id)
+  }
+  return saved
+}
 
-ipcMain.on('annotamd::save-and-close-tabs', async(e, unsavedFiles: UnsavedFile[]) => {
+ipcMain.on('annotamd::save-tabs', (e, files: UnsavedFile[]) => saveTabs(e, files))
+
+ipcMain.on('annotamd::save-and-close-tabs', async(e, files: UnsavedFile[]) => {
   const win = BrowserWindow.fromWebContents(e.sender)
-  if (!win) {
-    return
-  }
-  const userResult = await showUnsavedFilesMessage(win, unsavedFiles)
-  if (!userResult) {
-    return
-  }
-
-  const { needSave } = userResult
-  if (needSave) {
-    Promise.all(
-      unsavedFiles.map((file) =>
-        handleResponseForSave(
-          e,
-          file.id,
-          file.filename,
-          file.pathname,
-          file.markdown,
-          file.options,
-          file.defaultPath
-        )
-      )
-    )
-      .then((arr) => {
-        const tabIds = arr.filter((id): id is string => id != null)
-        win.webContents.send('annotamd::force-close-tabs-by-id', tabIds)
-      })
-      .catch((err: unknown) => {
-        log.error('Error while save all:', err)
-      })
-  } else {
-    const tabIds = unsavedFiles.map((f) => f.id)
-    win.webContents.send('annotamd::force-close-tabs-by-id', tabIds)
-  }
+  if (!win) return
+  const choice = await showUnsavedFilesMessage(win, files)
+  if (!choice) return
+  const ids = choice.needSave ? await saveTabs(e, files) : files.map(file => file.id)
+  win.webContents.send('annotamd::force-close-tabs-by-id', ids, choice.needSave)
 })
 
-ipcMain.on(
-  'annotamd::response-file-save-as',
-  async(
-    e: IpcMainEvent,
-    id: string,
-    filename: string,
-    pathname: string | undefined,
-    markdown: string,
-    options: UnsavedFile['options'],
-    defaultPath?: string
-  ) => {
-    const win = BrowserWindow.fromWebContents(e.sender)
-    if (!win) {
-      return
-    }
-    let recommendFilename = getRecommendTitleFromMarkdownString(markdown)
-    if (!recommendFilename) {
-      recommendFilename = filename || 'Untitled'
-    }
-
-    // If the file doesn't exist on disk add it to the recently used documents later
-    // and execute file from filesystem watcher for a short time. The file may exists
-    // on disk nevertheless but is already tracked by AnnotaMD.
-    const alreadyExistOnDisk = !!pathname
-
-    let { filePath, canceled } = await dialog.showSaveDialog(win, {
-      defaultPath:
-        pathname || path.join(defaultPath || getPath('documents'), `${recommendFilename}.md`)
-    })
-
-    if (filePath && !canceled) {
-      grantFileAccess(e.sender, path.dirname(filePath))
-      filePath = path.resolve(filePath)
-      writeMarkdownFile(filePath, markdown, options as Parameters<typeof writeMarkdownFile>[2])
-        .then(() => {
-          if (!alreadyExistOnDisk) {
-            linkSavedAgentDocument(id, filePath)
-            ipcMain.emit('window-add-file-path', win.id, filePath)
-            ipcMain.emit('menu-add-recently-used', filePath)
-
-            const newFilename = path.basename(filePath!)
-            win.webContents.send('annotamd::set-pathname', {
-              id,
-              pathname: filePath,
-              filename: newFilename
-            })
-          } else if (pathname !== filePath) {
-            // Update window file list and watcher.
-            ipcMain.emit('window-change-file-path', win.id, filePath, pathname)
-
-            const newFilename = path.basename(filePath!)
-            win.webContents.send('annotamd::set-pathname', {
-              id,
-              pathname: filePath,
-              filename: newFilename
-            })
-          } else {
-            ipcMain.emit('window-file-saved', win.id, filePath)
-            win.webContents.send('annotamd::tab-saved', id)
-          }
-        })
-        .catch((err: unknown) => {
-          log.error('Error while save as:', err)
-          const msg = err instanceof Error ? err.message : String(err)
-          win.webContents.send('annotamd::tab-save-failure', id, msg)
-        })
-    }
-  }
+ipcMain.on('annotamd::response-file-save-as', (e, id, filename, pathname, markdown, options, defaultPath) =>
+  handleResponseForSave(e, id, filename, pathname, markdown, options, defaultPath, true)
 )
 
-ipcMain.on('annotamd::close-window-confirm', async(e, unsavedFiles: UnsavedFile[]) => {
+ipcMain.on('annotamd::close-window-confirm', async(e, files: UnsavedFile[]) => {
   const win = BrowserWindow.fromWebContents(e.sender)
-  if (!win) {
-    return
-  }
-  const userResult = await showUnsavedFilesMessage(win, unsavedFiles)
-  if (!userResult) {
+  if (!win) return
+  const choice = await showUnsavedFilesMessage(win, files)
+  if (!choice) {
     ipcMain.emit('annotamd::window-close-cancelled', win.id)
-    return
-  }
-
-  const { needSave } = userResult
-  if (needSave) {
-    Promise.all(
-      unsavedFiles.map((file) =>
-        handleResponseForSave(
-          e,
-          file.id,
-          file.filename,
-          file.pathname,
-          file.markdown,
-          file.options,
-          file.defaultPath
-        )
-      )
-    )
-      .then(() => {
-        ipcMain.emit('window-close-by-id', win.id)
-      })
-      .catch((err: unknown) => {
-        log.error('Error while saving before quit:', err)
-
-        const msg = err instanceof Error ? err.message : String(err)
-        // Notify user about the problem.
-        dialog
-          .showMessageBox(win, {
-            type: 'error',
-            buttons: [t('dialog.close'), t('dialog.keepOpen')],
-            message: t('dialog.saveFailure'),
-            detail: msg
-          })
-          .then(({ response }) => {
-            if (win.id && response === 0) {
-              ipcMain.emit('window-close-by-id', win.id)
-            } else {
-              ipcMain.emit('annotamd::window-close-cancelled', win.id)
-            }
-          })
-      })
-  } else {
+  } else if (!choice.needSave) {
     ipcMain.emit('window-close-by-id', win.id)
+  } else if ((await saveTabs(e, files)).length !== files.length) {
+    ipcMain.emit('annotamd::window-close-cancelled', win.id)
+  } else {
+    // Recheck the live buffers after all save receipts have been delivered.
+    win.webContents.send('annotamd::ask-for-close', true)
   }
 })
 

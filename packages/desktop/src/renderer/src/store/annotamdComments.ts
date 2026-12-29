@@ -11,6 +11,7 @@ import type {
   AnnotaMDCommentAnchor,
   AnnotaMDLegacyCommentMigration
 } from '@shared/types/comments'
+import { mergeComments } from './commentMerge'
 import { useAgentTurnsStore } from './agentTurns'
 
 export type AnnotaMDSelectionAnchor = AnnotaMDCommentAnchor
@@ -41,6 +42,8 @@ export interface AnnotaMDCommentFocusRequest {
 
 interface AnnotaMDCommentsState {
   commentsByFile: Record<string, AnnotaMDComment[]>
+  savedComments: Record<string, AnnotaMDComment[]>
+  saveErrors: Record<string, 'failed' | 'conflict'>
   revisionByFile: Record<string, number>
   markdownByFile: Record<string, string>
   activeSelection: AnnotaMDSelection | null
@@ -54,7 +57,7 @@ interface AnnotaMDCommentsState {
 }
 
 const STORAGE_KEY = 'annotamd.comments.v2'
-const persistQueue = new Map<string, Promise<void>>()
+const persistQueue = new Map<string, Promise<boolean>>()
 const persistRequested = new Set<string>()
 const synchronizingFiles = new Set<string>()
 const pendingMainReloads = new Set<string>()
@@ -245,6 +248,8 @@ const detachCommentDuringAgentTurn = (comment: AnnotaMDComment): AnnotaMDComment
 export const useAnnotaMDCommentsStore = defineStore('annotamdComments', {
   state: (): AnnotaMDCommentsState => ({
     commentsByFile: {},
+    savedComments: {},
+    saveErrors: {},
     revisionByFile: {},
     markdownByFile: {},
     activeSelection: null,
@@ -287,16 +292,25 @@ export const useAnnotaMDCommentsStore = defineStore('annotamdComments', {
       )
     },
 
-    async loadForFile(filePath: string, markdown: string): Promise<void> {
+    async loadForFile(filePath: string, markdown: string, discardDraft = false): Promise<void> {
       if (!filePath) return
       this.initializeMainSync()
       this.markdownByFile[filePath] = markdown
+      if (this.saveErrors[filePath] && !discardDraft) return
+      if (synchronizingFiles.has(filePath)) {
+        pendingMainReloads.add(filePath)
+        return
+      }
       await this.migrateLegacyForFile(filePath, markdown)
       const document = await window.electron.ipcRenderer.invoke(
         'annotamd::comments::load',
         filePath,
         markdown
       )
+      if (synchronizingFiles.has(filePath) || document.revision < (this.revisionByFile[filePath] ?? 0) ||
+        (this.saveErrors[filePath] && !discardDraft)) return
+      delete this.saveErrors[filePath]
+      this.savedComments[filePath] = document.comments.map(cloneCommentForIpc)
       this.commentsByFile[filePath] = document.comments
       this.revisionByFile[filePath] = document.revision
     },
@@ -319,7 +333,7 @@ export const useAnnotaMDCommentsStore = defineStore('annotamdComments', {
       }
     },
 
-    persistFile(filePath: string): Promise<void> {
+    persistFile(filePath: string): Promise<boolean> {
       persistRequested.add(filePath)
       const running = persistQueue.get(filePath)
       if (running) {
@@ -331,36 +345,56 @@ export const useAnnotaMDCommentsStore = defineStore('annotamdComments', {
 
       const next = (async() => {
         synchronizingFiles.add(filePath)
+        let rebased = false
         try {
           while (persistRequested.delete(filePath)) {
             try {
-              const document = await window.electron.ipcRenderer.invoke('annotamd::comments::replace', {
+              const saved = await window.electron.ipcRenderer.invoke('annotamd::comments::replace', {
                 filePath,
                 markdown: this.markdownByFile[filePath] ?? '',
                 expectedRevision: this.revisionByFile[filePath] ?? 0,
                 comments: (this.commentsByFile[filePath] ?? []).map(cloneCommentForIpc)
               })
-              this.revisionByFile[filePath] = document.revision
+              this.savedComments[filePath] = saved.comments.map(cloneCommentForIpc)
+              this.revisionByFile[filePath] = saved.revision
+              delete this.saveErrors[filePath]
+              rebased = false
             } catch (error) {
-              console.error(
-                '[AnnotaMD] Failed to persist comments; reloading the latest revision.',
-                error
-              )
-              const document = await window.electron.ipcRenderer.invoke(
+              if (rebased || !String(error).includes('Comment document changed')) throw error
+              const latest = await window.electron.ipcRenderer.invoke(
                 'annotamd::comments::load',
                 filePath,
                 this.markdownByFile[filePath] ?? ''
               )
-              this.commentsByFile[filePath] = document.comments
-              this.revisionByFile[filePath] = document.revision
+              // Include edits queued while replace and reload were in flight.
+              const merged = mergeComments(
+                this.savedComments[filePath] ?? [],
+                this.commentsByFile[filePath] ?? [],
+                latest.comments
+              )
+              if (!merged) {
+                this.saveErrors[filePath] = 'conflict'
+                return false
+              }
+              this.savedComments[filePath] = latest.comments.map(cloneCommentForIpc)
+              this.commentsByFile[filePath] = merged
+              this.revisionByFile[filePath] = latest.revision
+              rebased = true
+              persistRequested.add(filePath)
             }
           }
+          return true
+        } catch {
+          this.saveErrors[filePath] = 'failed'
+          return false
         } finally {
           synchronizingFiles.delete(filePath)
           persistQueue.delete(filePath)
           persistRequested.delete(filePath)
-          if (pendingMainReloads.delete(filePath)) {
-            await this.loadForFile(filePath, this.markdownByFile[filePath] ?? '')
+          if (pendingMainReloads.delete(filePath) && !this.saveErrors[filePath]) {
+            await this.loadForFile(filePath, this.markdownByFile[filePath] ?? '').catch(() => {
+              this.saveErrors[filePath] = 'failed'
+            })
           }
         }
       })()
@@ -667,25 +701,25 @@ export const useAnnotaMDCommentsStore = defineStore('annotamdComments', {
       void this.persistFile(filePath)
     },
 
-    deleteComment(filePath: string, id: string): Promise<void> {
+    deleteComment(filePath: string, id: string): Promise<boolean> {
       const comments = this.commentsByFile[filePath]
-      if (!comments) return Promise.resolve()
+      if (!comments) return Promise.resolve(true)
       this.commentsByFile[filePath] = comments.filter((item) => item.id !== id)
       return this.persistFile(filePath)
     },
 
-    deleteComments(filePath: string, ids: string[]): Promise<void> {
+    deleteComments(filePath: string, ids: string[]): Promise<boolean> {
       const comments = this.commentsByFile[filePath]
-      if (!comments?.length || !ids.length) return Promise.resolve()
+      if (!comments?.length || !ids.length) return Promise.resolve(true)
       const idSet = new Set(ids)
       const remainingComments = comments.filter((item) => !idSet.has(item.id))
-      if (remainingComments.length === comments.length) return Promise.resolve()
+      if (remainingComments.length === comments.length) return Promise.resolve(true)
       this.commentsByFile[filePath] = remainingComments
       return this.persistFile(filePath)
     },
 
-    deleteAllComments(filePath: string): Promise<void> {
-      if (!this.commentsByFile[filePath]?.length) return Promise.resolve()
+    deleteAllComments(filePath: string): Promise<boolean> {
+      if (!this.commentsByFile[filePath]?.length) return Promise.resolve(true)
       this.commentsByFile[filePath] = []
       return this.persistFile(filePath)
     }

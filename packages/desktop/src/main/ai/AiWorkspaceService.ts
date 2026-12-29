@@ -463,6 +463,7 @@ export class AiWorkspaceService {
       changeSet = this.recordChangeSet({
         ...current,
         status: transactionResult.status,
+        message: undefined,
         resolvedAt: this.now(),
         transaction: transactionResult.transaction,
         appliedContent: transactionResult.transaction.finalMarkdown
@@ -477,8 +478,8 @@ export class AiWorkspaceService {
         : transactionResult.reason
       changeSet = this.recordChangeSet({
         ...current,
-        status: 'conflicted',
-        resolvedAt: this.now(),
+        // Keep the checkpoint and both resolution actions until the renderer releases it.
+        status: 'applied-unreviewed',
         message: detail
       })
     } else {
@@ -661,13 +662,15 @@ export class AiWorkspaceService {
         documentUri
       })
       this.emit({ type: 'conversation-created', conversation })
-      if (!owner.isDestroyed?.()) owner.send('annotamd::ai::event', {
-        type: 'conversation-selected',
-        conversationId: conversation.id,
-        ...(request.selection.mode === 'agent' ? { documentUri: documentUri ?? null } : {}),
-        messages: [],
-        changeSets: []
-      })
+      if (!owner.isDestroyed?.()) {
+        owner.send('annotamd::ai::event', {
+          type: 'conversation-selected',
+          conversationId: conversation.id,
+          ...(request.selection.mode === 'agent' ? { documentUri: documentUri ?? null } : {}),
+          messages: [],
+          changeSets: []
+        })
+      }
     } else {
       conversation = this.store.saveConversation({
         ...conversation,
@@ -990,14 +993,16 @@ export class AiWorkspaceService {
           conversation.permissionMode
         ),
         messages,
-        ...(active.controller ? {
-          signal: active.controller.signal,
-          loadLegacyHistory: () => {
-            const history = this.store.listMessages(conversation.id)
-            const currentIndex = history.findIndex(message => message.id === active.userMessageId)
-            return this.textHistory(history.slice(0, currentIndex).filter(message => message.status === 'complete'))
+        ...(active.controller
+          ? {
+            signal: active.controller.signal,
+            loadLegacyHistory: () => {
+              const history = this.store.listMessages(conversation.id)
+              const currentIndex = history.findIndex(message => message.id === active.userMessageId)
+              return this.textHistory(history.slice(0, currentIndex).filter(message => message.status === 'complete'))
+            }
           }
-        } : {}),
+          : {}),
         mode: conversation.mode,
         workspacePath: cliWorkspacePath || undefined,
         ...(additionalWorkspacePaths.length ? { additionalWorkspacePaths } : {}),
@@ -1350,16 +1355,19 @@ export class AiWorkspaceService {
   private async captureNativeDocumentChange(active: ActiveRun): Promise<void> {
     const document = active.nativeDocument
     if (!document || document.captured || !this.documentTransactions) return
-    let markdown: string
+    // Editor mutations already own a reviewable checkpoint, even if
+    // autosave has not reached disk yet. Never implicitly keep that turn.
+    if (this.documentTransactions.getRunTransaction(active.turnId)?.mutationCount) {
+      document.captured = true
+      return
+    }
+    let markdown: string | undefined
     try {
       markdown = readFileSync(document.filePath, 'utf8')
     } catch {
-      return
+      // Release the empty checkpoint also when the document was removed.
     }
-    const diskUnchanged = document.diskBeforeMarkdown !== undefined
-      ? markdown === document.diskBeforeMarkdown
-      : markdown === document.beforeMarkdown
-    if (diskUnchanged) {
+    if (markdown === undefined || markdown === (document.diskBeforeMarkdown ?? document.beforeMarkdown)) {
       const result = await this.documentTransactions.request(document.windowId, {
         action: 'keep',
         sessionId: active.conversationId,

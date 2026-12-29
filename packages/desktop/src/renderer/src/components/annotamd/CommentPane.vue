@@ -59,6 +59,7 @@
       </div>
     </header>
 
+    <CommentSaveWarning :file-path="filePath" />
     <section
       ref="commentList"
       class="annotamd-comment-list annotamd-auto-hide-scrollbar"
@@ -541,6 +542,7 @@
 </template>
 
 <script setup lang="ts">
+import CommentSaveWarning from './CommentSaveWarning.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useEditorStore } from '@/store/editor'
@@ -1193,6 +1195,11 @@ const createSelectionComment = (): AnnotaMDComment | null => {
   const addedComment = commentStore.addSelectionComment(filePath.value, draftBody.value)
   if (addedComment) {
     resetLocalCommentScroll()
+    // Preserve the draft's measured position until the editor publishes the
+    // new thread's anchor on its next frame.
+    commentAnchors.value = commentAnchors.value.map(anchor =>
+      anchor.id === ANNOTAMD_COMMENT_COMPOSER_ANCHOR_ID ? { ...anchor, id: addedComment.id } : anchor
+    )
     selectedCommentId.value = addedComment.id
     collapsedCommentId.value = null
     commentStore.setActiveComment(addedComment.id)

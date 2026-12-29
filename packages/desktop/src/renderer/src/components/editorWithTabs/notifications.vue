@@ -7,6 +7,14 @@
   >
     <div class="msg">
       {{ currentNotification.msg }}
+      <details
+        v-if="currentNotification.diskMarkdown !== undefined"
+        :key="currentFile?.id"
+        @toggle="expanded = ($event.target as HTMLDetailsElement).open"
+      >
+        <summary>{{ t('store.editor.compareDisk') }}</summary>
+        <pre v-if="expanded">{{ differences }}</pre>
+      </details>
     </div>
     <div class="controls">
       <div>
@@ -34,7 +42,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { buildAgentDocumentDiff } from './agentDocumentTransaction'
 import { useEditorStore } from '@/store/editor'
 import { useLayoutStore } from '@/store/layout'
 import { storeToRefs } from 'pinia'
@@ -53,6 +62,18 @@ const currentNotification = computed(() => {
     return null
   }
   return notifications[0]
+})
+
+const expanded = ref(false)
+const differences = computed(() => {
+  const disk = currentNotification.value?.diskMarkdown
+  if (disk === undefined || !currentFile.value) return ''
+  return buildAgentDocumentDiff(currentFile.value.markdown, disk).lines
+    .filter(line => line.kind !== 'context')
+    .map(line => line.kind === 'addition'
+      ? `+ ${line.afterLine}  ${line.text}`
+      : `- ${line.beforeLine}  ${line.text}`)
+    .join('\n')
 })
 
 const handleClick = (status: boolean) => {
@@ -91,7 +112,21 @@ const handleClick = (status: boolean) => {
     color: var(--notificationErrorColor);
   }
 }
+.editor-notifications:has(details) {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+summary {
+  cursor: pointer;
+  text-decoration: underline;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 .msg {
+  min-width: 0;
   font-size: 13px;
   flex: 1;
 }

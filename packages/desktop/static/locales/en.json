@@ -1116,6 +1116,9 @@
     },
     "comments": {
       "title": "Comments",
+      "saveFailed": "Comments could not be saved. Drafts are kept in this window.",
+      "saveConflict": "This comment was also edited elsewhere. Copy any text you want to keep first.",
+      "discardAndReload": "Discard local comment changes and reload",
       "titleWithCount": "Comments ({count})",
       "pendingSummary": "{count} pending",
       "closePane": "Close comments",
@@ -1398,6 +1401,8 @@
       "exportSuccessTitle": "Exported successfully",
       "exportSuccessMessage": "Exported \"{name}\" successfully!",
       "fileRemovedOnDisk": "\"{name}\" has been removed on disk.",
+      "reloadConflict": "“{name}” changed on disk. Autosave paused. Reload from disk and discard local edits? Close this notice to keep editing and save manually.",
+      "compareDisk": "Compare changes (− editor, + disk)",
       "fileChangedOnDisk": "\"{name}\" has been changed on disk. Do you want to reload it?"
     }
   },

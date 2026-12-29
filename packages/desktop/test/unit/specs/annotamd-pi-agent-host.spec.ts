@@ -725,15 +725,21 @@ describe('PiAgentHost', () => {
     const result = host.run(runRequest(), event => events.push(event))
     await vi.waitFor(() => expect(runtimes[0]?.prompts).toHaveLength(1))
     const runtime = runtimes[0]!
-    runtime.emitMessage({ type: 'message_end', message: {
-      role: 'assistant', stopReason: 'error', errorMessage: 'context_length_exceeded'
-    } })
+    runtime.emitMessage({
+      type: 'message_end',
+      message: {
+        role: 'assistant', stopReason: 'error', errorMessage: 'context_length_exceeded'
+      }
+    })
     runtime.emitMessage({ type: 'agent_end', willRetry: true })
     runtime.emitMessage({ type: 'compaction_start', reason: 'overflow' })
     runtime.emitMessage({ type: 'compaction_end', reason: 'overflow', willRetry: true, result: {} })
-    runtime.emitMessage({ type: 'message_end', message: {
-      role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'Recovered answer' }]
-    } })
+    runtime.emitMessage({
+      type: 'message_end',
+      message: {
+        role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'Recovered answer' }]
+      }
+    })
     runtime.emitMessage({ type: 'agent_settled' })
     await expect(result).resolves.toBe('Recovered answer')
     expect(runtime.prompts).toHaveLength(1)
@@ -750,9 +756,12 @@ describe('PiAgentHost', () => {
     const failed = expect(result).rejects.toMatchObject({ issue: 'compactionFailed' })
     await vi.waitFor(() => expect(runtimes[0]?.prompts).toHaveLength(1))
     const runtime = runtimes[0]!
-    runtime.emitMessage({ type: 'message_end', message: {
-      role: 'assistant', stopReason: 'error', errorMessage: 'context_length_exceeded'
-    } })
+    runtime.emitMessage({
+      type: 'message_end',
+      message: {
+        role: 'assistant', stopReason: 'error', errorMessage: 'context_length_exceeded'
+      }
+    })
     runtime.emitMessage({ type: 'compaction_start', reason: 'overflow' })
     runtime.emitMessage({ type: 'compaction_end', reason: 'overflow', errorMessage: 'Summary request failed' })
     expect(runtime.disposeCalls).toBe(0)
@@ -769,9 +778,12 @@ describe('PiAgentHost', () => {
     expect(runtime.autoCompactionSettings).toEqual([false])
     expect(runtimeOptions[0]).toMatchObject({ noSession: true, noTools: true })
     expect(runtimeOptions[0]?.sessionFile).toBeUndefined()
-    runtime.emitMessage({ type: 'message_end', message: {
-      role: 'assistant', stopReason: 'error', errorMessage: 'maximum context length is 128000 tokens'
-    } })
+    runtime.emitMessage({
+      type: 'message_end',
+      message: {
+        role: 'assistant', stopReason: 'error', errorMessage: 'maximum context length is 128000 tokens'
+      }
+    })
     runtime.emitMessage({ type: 'agent_settled' })
     await failed
   })

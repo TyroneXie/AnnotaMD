@@ -375,3 +375,55 @@ describe('AnnotaMD live comment anchors', () => {
     expect(store).not.toHaveProperty('toggleResolved')
   })
 })
+
+describe('comment persistence recovery', () => {
+  it('replays both pending additions and a local reply over a remote reply', async() => {
+    const store = useAnnotaMDCommentsStore()
+    const base = commentAtSecondBlock()
+    const remote = { ...base, replies: [{ id: 'r', author: 'agent', body: 'remote', createdAt: 2 }] }
+    const invoke = vi.mocked(window.electron.ipcRenderer.invoke)
+    invoke.mockResolvedValueOnce({ revision: 1, comments: [base] })
+      .mockRejectedValueOnce(Error('Comment document changed (current revision: 2)'))
+      .mockResolvedValueOnce({ revision: 2, comments: [remote] })
+    await store.loadForFile(filePath, 'same')
+    store.addComment(filePath, { scope: 'document', quote: '', body: 'first' })
+    store.addComment(filePath, { scope: 'document', quote: '', body: 'second' })
+    store.addReply(filePath, base.id, 'local')
+    await store.persistFile(filePath)
+    const last = invoke.mock.calls.at(-1)?.[1] as { comments: AnnotaMDComment[] }
+    expect(last.comments.map(c => c.body)).toEqual(['second', 'first', base.body])
+    expect(last.comments[2]?.replies.map(r => r.body)).toEqual(['remote', 'local'])
+    expect(last).toMatchObject({ expectedRevision: 2 })
+  })
+
+  it('requires a choice when two writers edit the same comment', async() => {
+    const store = useAnnotaMDCommentsStore()
+    const base = commentAtSecondBlock()
+    const remote = { ...base, body: 'other version' }
+    const invoke = vi.mocked(window.electron.ipcRenderer.invoke)
+    invoke.mockResolvedValueOnce({ revision: 1, comments: [base] })
+      .mockRejectedValueOnce(Error('Comment document changed (current revision: 2)'))
+      .mockResolvedValueOnce({ revision: 2, comments: [remote] })
+      .mockResolvedValueOnce({ revision: 2, comments: [remote] })
+    await store.loadForFile(filePath, 'same')
+    store.updateComment(filePath, base.id, 'my edit')
+    expect(await store.persistFile(filePath)).toBe(false)
+    expect(store.saveErrors[filePath]).toBe('conflict')
+    expect(store.commentsForFile(filePath)[0]?.body).toBe('my edit')
+    await store.loadForFile(filePath, 'same', true)
+    expect(store.commentsForFile(filePath)[0]?.body).toBe('other version')
+    expect(store.saveErrors[filePath]).toBeUndefined()
+  })
+
+  it('keeps local text visible on write failure, even across reload notifications', async() => {
+    const store = useAnnotaMDCommentsStore()
+    const invoke = vi.mocked(window.electron.ipcRenderer.invoke)
+    invoke.mockRejectedValueOnce(Error('disk full'))
+    store.addComment(filePath, { scope: 'document', quote: '', body: 'my draft' })
+    await vi.waitFor(() => expect(store.saveErrors[filePath]).toBe('failed'))
+    await store.loadForFile(filePath, 'same')
+    expect(store.commentsForFile(filePath)[0]?.body).toBe('my draft')
+    await store.persistFile(filePath)
+    expect(store.saveErrors[filePath]).toBeUndefined()
+  })
+})

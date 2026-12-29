@@ -30,6 +30,7 @@ import { debouncedSendBufferedState, sendBufferedState } from './bufferedState'
 import { listenForEditorBootstrap } from '../editorBootstrap'
 import type {
   IFileState,
+  SaveReceipt,
   FileNotification,
   LineEnding,
   LinkNavigation,
@@ -61,6 +62,7 @@ export interface RestoreWarning {
 }
 
 interface PushTabNotificationPayload {
+  diskMarkdown?: string
   tabId: string
   msg: string
   showConfirm?: boolean
@@ -93,14 +95,6 @@ interface ExportPayload {
   type: string
   content?: string
   pageOptions?: PageOptions
-}
-
-interface AutoSavePayload {
-  id: string
-  filename: string
-  pathname: string
-  markdown: string
-  options: ReturnType<typeof getOptionsFromState>
 }
 
 interface ContentChangePayload {
@@ -163,6 +157,35 @@ export interface EditorState {
 
 const autoSaveTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const AUTO_SAVE_DELAY = 1000
+
+const savedMarkdown = new WeakMap<IFileState, string>()
+const formatDirty = new WeakSet<IFileState>()
+const externalConflict = new WeakSet<IFileState>()
+
+const saveOptions = (file: IFileState, requestId = getUniqueId()) => {
+  const entry = file.history?.stack[file.history.lastEditIndex ?? -1]
+  return {
+    ...getOptionsFromState(file),
+    requestId,
+    historyId: typeof entry?.id === 'number' ? entry.id : undefined
+  }
+}
+
+const matchesFormat = (file: IFileState, receipt: SaveReceipt): boolean =>
+  equal(getOptionsFromState(file), {
+    encoding: receipt.options.encoding,
+    lineEnding: receipt.options.lineEnding,
+    adjustLineEndingOnSave: receipt.options.adjustLineEndingOnSave,
+    trimTrailingNewline: receipt.options.trimTrailingNewline
+  })
+
+const matchesReceipt = (file: IFileState, receipt: SaveReceipt): boolean =>
+  file.markdown === receipt.markdown && matchesFormat(file, receipt)
+
+const cancelAutoSave = (id: string): void => {
+  clearTimeout(autoSaveTimers.get(id))
+  autoSaveTimers.delete(id)
+}
 
 const clearMissingOnDiskState = (tab: IFileState): void => {
   tab.isMissingOnDisk = false
@@ -329,6 +352,7 @@ export const useEditorStore = defineStore('editor', {
 
       // Push new notification on stack.
       notifications.push({
+        diskMarkdown: data.diskMarkdown,
         msg,
         showConfirm,
         style,
@@ -397,6 +421,9 @@ export const useEditorStore = defineStore('editor', {
       }
 
       // Update file content and restore some entries.
+      savedMarkdown.set(tab, markdown)
+      externalConflict.delete(tab)
+      formatDirty.delete(tab)
       Object.assign(tab, newFileState)
       tab.id = oldId
       tab.notifications = oldNotifications
@@ -602,32 +629,33 @@ export const useEditorStore = defineStore('editor', {
       bus.emit('flush-active-editor')
     },
 
-    FILE_SAVE(): void {
+    FILE_SAVE(requestId = getUniqueId()): void {
       if (!this.currentFile) return
       this.flushActiveEditor()
-      const projectStore = useProjectStore()
-      const { id, filename, pathname, markdown } = this.currentFile
-      const options = getOptionsFromState(this.currentFile)
-      const defaultPath = getRootFolderFromState(projectStore)
-      if (id) {
-        window.electron.ipcRenderer.send(
-          'annotamd::response-file-save',
-          id,
-          filename,
-          pathname,
-          markdown,
-          deepClone(options),
-          defaultPath
-        )
-      }
+      this.sendSave(this.currentFile, requestId)
+    },
+
+    sendSave(file: IFileState, requestId = getUniqueId(), expectedDiskMarkdown?: string): void {
+      if (!file.id) return
+      cancelAutoSave(file.id)
+      window.electron.ipcRenderer.send(
+        'annotamd::response-file-save',
+        file.id,
+        file.filename,
+        file.pathname,
+        file.markdown,
+        { ...deepClone(saveOptions(file, requestId)), expectedDiskMarkdown },
+        getRootFolderFromState(useProjectStore())
+      )
     },
 
     SAVE_CURRENT_FOR_AGENT(): Promise<boolean> {
       this.flushActiveEditor()
       const file = this.currentFile
-      if (!file?.id || !file.pathname || file.isMissingOnDisk) return Promise.resolve(false)
+      if (!file?.id || !file.pathname || file.isMissingOnDisk || externalConflict.has(file)) return Promise.resolve(false)
       if (file.isSaved) return Promise.resolve(true)
 
+      const requestId = getUniqueId()
       return new Promise((resolve) => {
         let settled = false
         const finish = (saved: boolean): void => {
@@ -640,18 +668,20 @@ export const useEditorStore = defineStore('editor', {
         }
         const stopSaved = window.electron.ipcRenderer.on(
           'annotamd::tab-saved',
-          (_event, tabId) => {
-            if (tabId === file.id) finish(true)
+          (_event, tabId, receipt) => {
+            if (tabId !== file.id || receipt?.options.requestId !== requestId) return
+            this.flushActiveEditor()
+            finish(this.currentFile === file && file.pathname === receipt.pathname && matchesReceipt(file, receipt))
           }
         )
         const stopFailed = window.electron.ipcRenderer.on(
           'annotamd::tab-save-failure',
-          (_event, tabId) => {
-            if (tabId === file.id) finish(false)
+          (_event, tabId, _message, failedId) => {
+            if (tabId === file.id && failedId === requestId) finish(false)
           }
         )
         const timer = setTimeout(() => finish(false), 15000)
-        this.FILE_SAVE()
+        this.FILE_SAVE(requestId)
       })
     },
 
@@ -670,7 +700,7 @@ export const useEditorStore = defineStore('editor', {
       this.flushActiveEditor()
       const projectStore = useProjectStore()
       const { id, filename, pathname, markdown } = this.currentFile
-      const options = getOptionsFromState(this.currentFile)
+      const options = saveOptions(this.currentFile)
       const defaultPath = getRootFolderFromState(projectStore)
 
       if (id) {
@@ -696,6 +726,19 @@ export const useEditorStore = defineStore('editor', {
       })
     },
 
+    confirmSave(tab: IFileState, receipt: SaveReceipt): void {
+      const { historyId } = receipt.options
+      if (historyId !== undefined) tab.lastSavedHistoryId = historyId
+      savedMarkdown.set(tab, receipt.markdown)
+      if (matchesFormat(tab, receipt)) formatDirty.delete(tab)
+      else formatDirty.add(tab)
+      tab.isSaved = tab.markdown === receipt.markdown && !formatDirty.has(tab)
+      externalConflict.delete(tab)
+      clearMissingOnDiskState(tab)
+      if (!tab.isSaved && usePreferencesStore().autoSave) this.HANDLE_AUTO_SAVE(tab)
+      debouncedSendBufferedState()
+    },
+
     LISTEN_FOR_SET_PATHNAME(): void {
       window.electron.ipcRenderer.on('annotamd::set-pathname', (_, fileInfo) => {
         const { tabs } = this
@@ -705,6 +748,8 @@ export const useEditorStore = defineStore('editor', {
           console.error('[ERROR] Cannot change file path from unknown tab.')
           return
         }
+
+        if (fileInfo.receipt && tab.pathname !== fileInfo.receipt.pathname) return
 
         // If a tab with the same file path already exists we need to close the tab.
         // The existing tab is overwritten by this tab.
@@ -720,31 +765,23 @@ export const useEditorStore = defineStore('editor', {
         if (id === this.currentFile?.id && pathname) {
           window.DIRNAME = window.path.dirname(pathname)
         }
-        if (tab) {
-          Object.assign(tab, { filename, pathname, isSaved: true })
+        Object.assign(tab, { filename, pathname })
+        if (fileInfo.receipt) this.confirmSave(tab, fileInfo.receipt)
+        else {
           clearMissingOnDiskState(tab)
+          if (!tab.isSaved && usePreferencesStore().autoSave) this.HANDLE_AUTO_SAVE(tab)
           debouncedSendBufferedState()
         }
       })
 
-      window.electron.ipcRenderer.on('annotamd::tab-saved', (_, tabId) => {
+      window.electron.ipcRenderer.on('annotamd::tab-saved', (_, tabId, receipt) => {
         const tab = this.tabs.find((f) => f.id === tabId)
-        if (tab) {
-          const lastEditIndex = tab.history.lastEditIndex
-          if (
-            typeof lastEditIndex === 'number' &&
-            lastEditIndex >= 0 &&
-            lastEditIndex < tab.history.stack.length
-          ) {
-            const entry = tab.history.stack[lastEditIndex]
-            if (entry && typeof entry.id === 'number') {
-              tab.lastSavedHistoryId = entry.id
-            }
-          }
-          tab.isSaved = true
-          clearMissingOnDiskState(tab)
-          debouncedSendBufferedState()
-        }
+        if (!tab || (receipt && tab.pathname !== receipt.pathname)) return
+        this.confirmSave(tab, receipt ?? {
+          pathname: tab.pathname,
+          markdown: tab.markdown,
+          options: saveOptions(tab)
+        })
       })
 
       window.electron.ipcRenderer.on('annotamd::tab-save-failure', (_, tabId, msg) => {
@@ -773,53 +810,57 @@ export const useEditorStore = defineStore('editor', {
     LISTEN_FOR_CLOSE(): void {
       const projectStore = useProjectStore()
       const preferencesStore = usePreferencesStore()
-      window.electron.ipcRenderer.on('annotamd::ask-for-close', () => {
-        sendBufferedState()
-          .catch((err) => {
-            console.error('Failed to update buffered state before closing', err)
-          })
-          .then(() => {
-            const unsavedFiles = this.tabs
-              .filter((file) => !file.isSaved)
-              .map((file) => {
-                const { id, filename, pathname, markdown } = file
-                const options = getOptionsFromState(file)
-                return {
-                  id,
-                  filename,
-                  pathname,
-                  markdown,
-                  options,
-                  defaultPath: getRootFolderFromState(projectStore)
-                }
-              })
-
-            if (unsavedFiles.length && preferencesStore.startUpAction !== 'restoreAll') {
-              // Ignore unsaved files when user has chosen to restore all on startup, as they will be restored anyway.
-              window.electron.ipcRenderer.send('annotamd::close-window-confirm', deepClone(unsavedFiles))
-            } else {
-              window.electron.ipcRenderer.send('annotamd::close-window')
-            }
-          })
+      window.electron.ipcRenderer.on('annotamd::ask-for-close', async(_, afterSave) => {
+        this.flushActiveEditor()
+        const versions = () => this.tabs.map(file => [
+          file.id, file.pathname, file.markdown, file.isSaved, deepClone(getOptionsFromState(file))
+        ])
+        const before = versions()
+        const buffered = await sendBufferedState().catch(() => false)
+        this.flushActiveEditor()
+        const files = this.tabs.filter(file => !file.isSaved)
+        if (afterSave && files.length) {
+          window.electron.ipcRenderer.send('annotamd::close-window', true)
+          return
+        }
+        const restored = preferencesStore.startUpAction === 'restoreAll' && buffered === true &&
+          equal(before, versions())
+        if (files.length && !restored) {
+          const unsaved = files.map(file => ({
+            id: file.id,
+            filename: file.filename,
+            pathname: file.pathname,
+            markdown: file.markdown,
+            options: saveOptions(file),
+            defaultPath: getRootFolderFromState(projectStore)
+          }))
+          window.electron.ipcRenderer.send('annotamd::close-window-confirm', deepClone(unsaved))
+          return
+        }
+        window.electron.ipcRenderer.send('annotamd::close-window')
       })
     },
 
     LISTEN_FOR_SAVE_CLOSE(): void {
-      window.electron.ipcRenderer.on('annotamd::force-close-tabs-by-id', (_, tabIdList) => {
+      window.electron.ipcRenderer.on('annotamd::force-close-tabs-by-id', (_, tabIdList, savedOnly) => {
         if (Array.isArray(tabIdList) && tabIdList.length) {
-          this.CLOSE_TABS(tabIdList)
+          this.flushActiveEditor()
+          this.CLOSE_TABS(savedOnly
+            ? tabIdList.filter(id => this.tabs.some(file => file.id === id && file.isSaved))
+            : tabIdList)
         }
       })
     },
 
     ASK_FOR_SAVE_ALL(closeTabs: boolean): void {
+      this.flushActiveEditor()
       const { tabs } = this
       const projectStore = useProjectStore()
       const unsavedFiles = tabs
-        .filter((file) => !(file.isSaved && /[^\n]/.test(file.markdown)))
+        .filter((file) => !file.isSaved)
         .map((file) => {
           const { id, filename, pathname, markdown } = file
-          const options = getOptionsFromState(file)
+          const options = saveOptions(file)
           return {
             id,
             filename,
@@ -847,7 +888,7 @@ export const useEditorStore = defineStore('editor', {
       this.flushActiveEditor()
       const projectStore = useProjectStore()
       const { id, filename, pathname, markdown } = this.currentFile
-      const options = getOptionsFromState(this.currentFile)
+      const options = saveOptions(this.currentFile)
       const defaultPath = getRootFolderFromState(projectStore)
       if (!id) return
       if (!pathname) {
@@ -890,7 +931,7 @@ export const useEditorStore = defineStore('editor', {
       this.flushActiveEditor()
       const projectStore = useProjectStore()
       const { id, filename, pathname, markdown } = this.currentFile
-      const options = getOptionsFromState(this.currentFile)
+      const options = saveOptions(this.currentFile)
       const defaultPath = getRootFolderFromState(projectStore)
       if (!id) return
       if (!pathname) {
@@ -1093,6 +1134,7 @@ export const useEditorStore = defineStore('editor', {
     CLOSE_TAB(file: IFileState | null = null): void {
       const target = file ?? this.currentFile
       if (target === null) return
+      if (target.id === this.currentFile?.id) this.flushActiveEditor()
 
       if (target.isSaved) {
         this.FORCE_CLOSE_TAB(target)
@@ -1144,11 +1186,7 @@ export const useEditorStore = defineStore('editor', {
         this.updateTabIdToIndex()
       }
 
-      if (file.id && autoSaveTimers.has(file.id)) {
-        const timer = autoSaveTimers.get(file.id)
-        if (timer) clearTimeout(timer)
-        autoSaveTimers.delete(file.id)
-      }
+      cancelAutoSave(file.id)
 
       this.updateTabIdToIndex() // Update before sending it out to prevent stale mappings.
 
@@ -1189,7 +1227,7 @@ export const useEditorStore = defineStore('editor', {
 
     CLOSE_UNSAVED_TAB(file: IFileState): void {
       const { id, pathname, filename, markdown } = file
-      const options = getOptionsFromState(file)
+      const options = saveOptions(file)
       window.electron.ipcRenderer.send('annotamd::save-and-close-tabs', [
         { id, pathname, filename, markdown, options: deepClone(options) }
       ])
@@ -1204,6 +1242,7 @@ export const useEditorStore = defineStore('editor', {
     },
 
     CLOSE_SAVED_TABS(): void {
+      this.flushActiveEditor()
       this.tabs
         .filter((f) => f.isSaved)
         .forEach((tab) => {
@@ -1500,11 +1539,7 @@ export const useEditorStore = defineStore('editor', {
       let didUpdateMissingStatus = false
       this.tabs.forEach((f) => {
         if (f.pathname === pathname) {
-          if (autoSaveTimers.has(f.id)) {
-            const timer = autoSaveTimers.get(f.id)
-            if (timer) clearTimeout(timer)
-            autoSaveTimers.delete(f.id)
-          }
+          cancelAutoSave(f.id)
           f.isMissingOnDisk = true
           didUpdateMissingStatus = true
         }
@@ -1576,7 +1611,8 @@ export const useEditorStore = defineStore('editor', {
       const tab = this.tabs[this.tabIdToIndex[id]!]
       if (!tab) return
 
-      const { filename, pathname, markdown: oldMarkdown, trimTrailingNewline } = tab
+      const { pathname, markdown: oldMarkdown, trimTrailingNewline } = tab
+      if (tab.isSaved && !savedMarkdown.has(tab)) savedMarkdown.set(tab, oldMarkdown)
 
       markdown = adjustTrailingNewlines(markdown, trimTrailingNewline)
       tab.markdown = markdown
@@ -1611,54 +1647,25 @@ export const useEditorStore = defineStore('editor', {
         (lastEditIndex === -1 &&
           tab.lastSavedHistoryId !== -1 &&
           tab.lastSavedHistoryId !== tab.history.lastInitIndex) // Edge Case: Undo to original content (lastEditIndex === -1) after saving means we cant use the lastEditIndex. Compare it against the lastInitIndex instead.
-      const isDirty = history === undefined ? markdown !== oldMarkdown : historyMarksDirty
+      const isDirty = formatDirty.has(tab) || externalConflict.has(tab) ||
+        (history === undefined ? markdown !== oldMarkdown : historyMarksDirty)
       if (isDirty) {
         tab.isSaved = false
-        if (pathname && autoSave && !tab.isMissingOnDisk) {
-          const options = getOptionsFromState(tab)
-          this.HANDLE_AUTO_SAVE({
-            id,
-            filename,
-            pathname,
-            markdown,
-            options
-          })
-        }
+        if (pathname && autoSave && !tab.isMissingOnDisk) this.HANDLE_AUTO_SAVE(tab)
       } else if (history !== undefined && tab.lastSavedHistoryId !== -1) {
-        // Check here is to prevent it from overriding a restored .isSaved state
-        tab.isSaved = true // An undo can trigger this
+        tab.isSaved = true
       }
       debouncedSendBufferedState()
     },
 
-    HANDLE_AUTO_SAVE({ id, filename, pathname, markdown, options }: AutoSavePayload): void {
-      if (!id || !pathname) {
-        throw new Error('HANDLE_AUTO_SAVE: Invalid tab.')
-      }
-
-      const projectStore = useProjectStore()
-
-      if (autoSaveTimers.has(id)) {
-        const timer = autoSaveTimers.get(id)
-        clearTimeout(timer)
-        autoSaveTimers.delete(id)
-      }
-
+    HANDLE_AUTO_SAVE({ id }: Pick<IFileState, 'id'>): void {
+      cancelAutoSave(id)
       const timer = setTimeout(() => {
         autoSaveTimers.delete(id)
-
-        const tab = this.tabs.find((t) => t.id === id)
-        if (tab && !tab.isSaved && !tab.isMissingOnDisk) {
-          const defaultPath = getRootFolderFromState(projectStore)
-          window.electron.ipcRenderer.send(
-            'annotamd::response-file-save',
-            id,
-            filename,
-            pathname,
-            markdown,
-            deepClone(options),
-            defaultPath
-          )
+        const tab = this.tabs.find(t => t.id === id)
+        if (tab?.pathname && !tab.isSaved && !tab.isMissingOnDisk &&
+          !externalConflict.has(tab) && usePreferencesStore().autoSave) {
+          this.sendSave(tab, getUniqueId(), savedMarkdown.get(tab))
         }
       }, AUTO_SAVE_DELAY)
       autoSaveTimers.set(id, timer)
@@ -1763,15 +1770,22 @@ export const useEditorStore = defineStore('editor', {
       })
     },
 
+    markFormatChanged(file: IFileState): void {
+      if (file.isSaved && !savedMarkdown.has(file)) savedMarkdown.set(file, file.markdown)
+      formatDirty.add(file)
+      file.isSaved = false
+      if (file.pathname && usePreferencesStore().autoSave) this.HANDLE_AUTO_SAVE(file)
+      debouncedSendBufferedState()
+    },
+
     SET_LINE_ENDING(lineEnding: LineEnding | string): void {
       if (!this.currentFile) return
       const { lineEnding: oldLineEnding } = this.currentFile
       if (lineEnding !== oldLineEnding) {
         this.currentFile.lineEnding = lineEnding
         this.currentFile.adjustLineEndingOnSave = lineEnding !== 'lf'
-        this.currentFile.isSaved = true
+        this.markFormatChanged(this.currentFile)
         this.UPDATE_LINE_ENDING_MENU()
-        debouncedSendBufferedState()
       }
     },
 
@@ -1791,8 +1805,7 @@ export const useEditorStore = defineStore('editor', {
         if (encoding !== encodingName) {
           this.currentFile.encoding.encoding = encodingName as string
           this.currentFile.encoding.isBom = false
-          this.currentFile.isSaved = true
-          debouncedSendBufferedState()
+          this.markFormatChanged(this.currentFile)
         }
       })
     },
@@ -1803,8 +1816,8 @@ export const useEditorStore = defineStore('editor', {
         const { trimTrailingNewline } = this.currentFile
         if (trimTrailingNewline !== value) {
           this.currentFile.trimTrailingNewline = value as number
-          this.currentFile.isSaved = true
-          debouncedSendBufferedState()
+          this.markFormatChanged(this.currentFile)
+          this.currentFile.markdown = adjustTrailingNewlines(this.currentFile.markdown, value as number)
         }
       })
     },
@@ -1819,11 +1832,7 @@ export const useEditorStore = defineStore('editor', {
           const { id, filename } = tab
           switch (type) {
             case 'unlink': {
-              if (autoSaveTimers.has(id)) {
-                const timer = autoSaveTimers.get(id)
-                if (timer) clearTimeout(timer)
-                autoSaveTimers.delete(id)
-              }
+              cancelAutoSave(id)
               tab.isMissingOnDisk = true
               this.pushTabNotification({
                 tabId: id,
@@ -1837,29 +1846,30 @@ export const useEditorStore = defineStore('editor', {
             }
             case 'add':
             case 'change': {
-              // Only the file's metadata changed on disk (e.g. a git checkout
-              // that left the content byte-identical) — there is nothing to
-              // reload and no reason to warn the user (#1861).
-              const newMarkdown = (change as unknown as FileChangePayload).data?.markdown
-              if (
-                type === 'change' &&
-                !tab.isMissingOnDisk &&
-                typeof newMarkdown === 'string' &&
-                newMarkdown === tab.markdown
-              ) {
+              if (tab.id === this.currentFile?.id) this.flushActiveEditor()
+              const data = change as unknown as FileChangePayload
+              const incoming = data.data?.markdown
+              if (typeof incoming !== 'string') break
+              if (type === 'change' && !tab.isMissingOnDisk &&
+                (incoming === tab.markdown || incoming === savedMarkdown.get(tab))) break
+
+              cancelAutoSave(id)
+              if (!tab.isSaved && incoming !== tab.markdown) {
+                externalConflict.add(tab)
+                this.pushTabNotification({
+                  tabId: id,
+                  diskMarkdown: incoming,
+                  msg: t('store.editor.reloadConflict', { name: filename }),
+                  style: 'warn',
+                  showConfirm: true,
+                  exclusiveType: 'file_changed',
+                  action: reload => {
+                    if (reload && tab.pathname === pathname) this.loadChange(data)
+                  }
+                })
                 break
               }
-
-              // Files are auto-saved, so an external writer (Agent, IDE, Git,
-              // etc.) is the newest source of truth. Cancel any delayed save
-              // before reloading so stale editor content cannot overwrite the
-              // freshly changed file after the watcher event.
-              if (autoSaveTimers.has(id)) {
-                const timer = autoSaveTimers.get(id)
-                if (timer) clearTimeout(timer)
-                autoSaveTimers.delete(id)
-              }
-              this.loadChange(change as unknown as FileChangePayload)
+              this.loadChange(data)
               break
             }
             default:
